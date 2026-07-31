@@ -1,0 +1,76 @@
+import { Container, Graphics } from 'pixi.js';
+
+export class Tile extends Container {
+  constructor(stage, { unitSize = 32, color = 0xe67e22 } = {}) {
+    super();
+
+    if (!Tile.isPowerOfTwo(unitSize)) {
+      throw new Error(`Tile unitSize must be a power of 2, got ${unitSize}`);
+    }
+
+    this.unitSize = unitSize;
+    this.color = color;
+    this._stage = stage;
+    this._dragOffset = { x: 0, y: 0 };
+
+    this.eventMode = 'static';
+    this.cursor = 'grab';
+
+    this._visual = this._createVisual({ color });
+    this.addChild(this._visual);
+
+    this._onDragMove = this._onDragMove.bind(this);
+    this.on('pointerdown', this._onDragStart, this);
+    this.on('pointerup', this._onDragEnd, this);
+    this.on('pointerupoutside', this._onDragEnd, this);
+  }
+
+  static isPowerOfTwo(value) {
+    return Number.isInteger(value) && value > 0 && (value & (value - 1)) === 0;
+  }
+
+  // Subclasses override this to swap in their own UI (e.g. a sprite) while
+  // keeping the drag/drop/snap behavior defined here.
+  _createVisual({ color }) {
+    const visual = new Graphics();
+    this._paintVisual(visual, color);
+    return visual;
+  }
+
+  _paintVisual(graphics, color) {
+    graphics.rect(0, 0, this.unitSize, this.unitSize).fill(color).stroke({ width: 2, color: 0x2c3e50 });
+  }
+
+  // Redraws the visual in a new fill color, e.g. to gray out a tile.
+  // Pixi's `tint` multiplies with the existing fill instead of replacing it,
+  // so it can't produce a true neutral gray from an arbitrary base color.
+  setColor(color) {
+    this.color = color;
+    this._visual.clear();
+    this._paintVisual(this._visual, color);
+  }
+
+  // Tracks the pointer via the stage (not this tile's own hit area) so the
+  // drag keeps following the cursor even if it outruns the tile between events.
+  _onDragStart(event) {
+    const local = this.parent.toLocal(event.global);
+    this._dragOffset.x = local.x - this.x;
+    this._dragOffset.y = local.y - this.y;
+    this.alpha = 0.7;
+    this.cursor = 'grabbing';
+    this._stage.on('pointermove', this._onDragMove);
+  }
+
+  _onDragMove(event) {
+    const local = this.parent.toLocal(event.global);
+    this.x = local.x - this._dragOffset.x;
+    this.y = local.y - this._dragOffset.y;
+  }
+
+  _onDragEnd() {
+    this._stage.off('pointermove', this._onDragMove);
+    this.alpha = 1;
+    this.cursor = 'grab';
+    this.emit('tiledragend', this);
+  }
+}

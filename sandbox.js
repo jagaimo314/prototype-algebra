@@ -1,0 +1,79 @@
+import { Application, Assets } from 'pixi.js';
+import { Grid } from './Grid.js';
+import { UnitTile } from './UnitTile.js';
+import { ValueTile } from './ValueTile.js';
+import { FactoryTile, FACTORY_TILE_BACK_TEXTURE, FACTORY_TILE_FRONT_TEXTURE } from './FactoryTile.js';
+import { FactoryFunction } from './FactoryFunction.js';
+import { Legend } from './Legend.js';
+import { getSnapPosition } from './snap.js';
+import { checkFactoryAdjacency } from './factoryAdjacency.js';
+
+const GRID_UNIT_SIZE = 32;
+const GRID_SPAN = 640;
+const GRID_TOP_MARGIN = 100;
+const GAP_BELOW_GRID = 30;
+const TILE_GAP = 30;
+
+const app = new Application();
+await app.init({ background: '#1a1a1a', resizeTo: window });
+document.getElementById('app').appendChild(app.canvas);
+
+await Assets.load([FACTORY_TILE_BACK_TEXTURE, FACTORY_TILE_FRONT_TEXTURE]);
+
+// Stage-level hit area + pointermove listening lets Tile track the pointer
+// even when the drag outruns the tile's own hit area between events.
+app.stage.eventMode = 'static';
+app.stage.hitArea = app.screen;
+
+const grid = new Grid({ unitSize: GRID_UNIT_SIZE, width: GRID_SPAN, height: GRID_SPAN });
+grid.x = Math.round((app.screen.width - grid.getPixelWidth()) / 2);
+grid.y = GRID_TOP_MARGIN;
+app.stage.addChild(grid);
+
+const legend = new Legend();
+legend.x = grid.x + grid.getPixelWidth() - legend.width;
+legend.y = (GRID_TOP_MARGIN - legend.height) / 2;
+app.stage.addChild(legend);
+
+const factoryTiles = new Set();
+const tileRowY = grid.y + grid.getPixelHeight() + GAP_BELOW_GRID;
+
+const factoryTile = new FactoryTile(app.stage);
+factoryTile.x = grid.x;
+factoryTile.y = tileRowY;
+factoryTile.on('tiledragend', handleTileDrop);
+factoryTiles.add(factoryTile);
+app.stage.addChild(factoryTile);
+
+factoryTile.addFactoryFunction(new FactoryFunction({ operator: '+', number: 3 }));
+
+const unitTile = new UnitTile(app.stage);
+unitTile.x = factoryTile.x + factoryTile.unitSize + TILE_GAP;
+unitTile.y = tileRowY;
+unitTile.on('tiledragend', handleUnitTileDrop);
+app.stage.addChild(unitTile);
+
+const multiplyTile = new FactoryTile(app.stage);
+multiplyTile.x = unitTile.x + unitTile.unitSize + TILE_GAP;
+multiplyTile.y = tileRowY;
+multiplyTile.on('tiledragend', handleTileDrop);
+factoryTiles.add(multiplyTile);
+app.stage.addChild(multiplyTile);
+
+multiplyTile.addFactoryFunction(new FactoryFunction({ operator: '×', number: 3 }));
+
+const valueTile = new ValueTile(app.stage, { value: 5 });
+valueTile.x = multiplyTile.x + multiplyTile.unitSize + TILE_GAP;
+valueTile.y = tileRowY;
+valueTile.on('tiledragend', handleUnitTileDrop);
+app.stage.addChild(valueTile);
+
+function handleTileDrop(tile) {
+  const snapPosition = getSnapPosition(tile, grid);
+  tile.position.set(snapPosition.x, snapPosition.y);
+}
+
+function handleUnitTileDrop(tile) {
+  handleTileDrop(tile);
+  checkFactoryAdjacency(tile, factoryTiles);
+}

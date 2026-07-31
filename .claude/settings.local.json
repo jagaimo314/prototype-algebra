@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__claude-in-chrome__computer",
+      "mcp__claude-in-chrome__navigate",
+      "Bash(cp \"/c/Users/BRYCEA~1/AppData/Local/Temp/claude/C--dev-prototype-algebra/53eb9072-4f77-475b-8f3c-ecabd40705ca/scratchpad/layout-mockups.html\" /c/dev/prototype-algebra/_mockup_preview.html && echo copied)",
+      "Bash(echo \"== assets ==\" && ls assets public ai_assets 2>/dev/null && echo \"== other CLAUDE.md ==\" && find . -name \"CLAUDE.md\" -not -path \"./node_modules/*\" && echo \"== user global ==\" && ls \"/c/Users/Bryce and Melissa/.claude/CLAUDE.md\" 2>/dev/null || echo \"\\(no global CLAUDE.md\\)\")",
+      "Bash(cp \"/c/Users/BRYCEA~1/AppData/Local/Temp/claude/C--dev-prototype-algebra/53eb9072-4f77-475b-8f3c-ecabd40705ca/scratchpad/layout-mockups.html\" /c/dev/prototype-algebra/_mockup_preview.html && echo ok)",
+      "mcp__claude-in-chrome__javascript_tool",
+      "Bash(cp \"/c/Users/BRYCEA~1/AppData/Local/Temp/claude/C--dev-prototype-algebra/53eb9072-4f77-475b-8f3c-ecabd40705ca/scratchpad/parallel-lanes.html\" /c/dev/prototype-algebra/_mockup_preview.html && echo ok)"
+    ]
+  }
+}

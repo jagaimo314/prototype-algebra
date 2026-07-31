@@ -1,0 +1,74 @@
+import { Container, Graphics } from 'pixi.js';
+
+// A white "bubble" that pops up over a FactoryTile to show that its
+// FactoryFunction is operating on an input UnitTile.
+export class MachinationsWindow extends Container {
+  static WIDTH = 320;
+  static HEIGHT = 200;
+
+  static CONVEYOR_BELT_HEIGHT = 16;
+  static CONVEYOR_BELT_CORNER_RADIUS = 8;
+  static CORNER_RADIUS = 20;
+  static BUBBLE_COLOR = 0xffffff;
+  static CONVEYOR_BELT_COLOR = 0xdfe6e9;
+
+  static DOT_COLOR = 0x7f8c8d;
+  static DOT_RADIUS = 8;
+  static DOT_GAP = 24;
+  static DOT_COUNT = 3;
+  static DOTS_VISIBLE_MS = 3000;
+
+  constructor(stage, unitTile) {
+    super();
+    this._stage = stage;
+
+    const { WIDTH, HEIGHT, CORNER_RADIUS, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS, BUBBLE_COLOR, CONVEYOR_BELT_COLOR } =
+      MachinationsWindow;
+
+    const bubble = new Graphics().roundRect(0, 0, WIDTH, HEIGHT, CORNER_RADIUS).fill(BUBBLE_COLOR);
+    this.addChild(bubble);
+
+    const beltY = HEIGHT - CONVEYOR_BELT_HEIGHT;
+    const conveyorBelt = new Graphics()
+      .roundRect(0, beltY, WIDTH, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS)
+      .fill(CONVEYOR_BELT_COLOR);
+    this.addChild(conveyorBelt);
+    this.conveyorBeltY = beltY;
+
+    // Take ownership of the actual input tile (not a copy) so it's the one
+    // that travels through the belt/extruder sequence and exits the factory;
+    // disabled here since it's no longer draggable mid-animation.
+    unitTile.eventMode = 'none';
+    unitTile.x = (WIDTH - unitTile.unitSize) / 2;
+    unitTile.y = beltY - unitTile.unitSize;
+    this.addChild(unitTile);
+    this.tileOnBelt = unitTile;
+  }
+
+  // Shows a row of dots centered in the bubble; resolves once they've
+  // been visible for 3 seconds and are removed.
+  showMachinations() {
+    return new Promise((resolve) => {
+      const { WIDTH, HEIGHT, DOT_COLOR, DOT_RADIUS, DOT_GAP, DOT_COUNT, DOTS_VISIBLE_MS } = MachinationsWindow;
+
+      const dotsContainer = new Container();
+      const totalWidth = (DOT_COUNT - 1) * DOT_GAP;
+      const centerX = WIDTH / 2;
+      const centerY = HEIGHT / 2;
+
+      for (let i = 0; i < DOT_COUNT; i++) {
+        const dot = new Graphics().ellipse(0, 0, DOT_RADIUS, DOT_RADIUS).fill(DOT_COLOR);
+        dot.x = centerX - totalWidth / 2 + i * DOT_GAP;
+        dot.y = centerY;
+        dotsContainer.addChild(dot);
+      }
+
+      this.addChild(dotsContainer);
+
+      setTimeout(() => {
+        dotsContainer.destroy({ children: true });
+        resolve();
+      }, DOTS_VISIBLE_MS);
+    });
+  }
+}
