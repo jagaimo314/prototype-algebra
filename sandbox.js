@@ -1,12 +1,13 @@
-import { Application, Assets } from 'pixi.js';
+import { Application } from 'pixi.js';
 import { Grid } from './Grid.js';
 import { UnitTile } from './UnitTile.js';
 import { ValueTile } from './ValueTile.js';
-import { FactoryTile, FACTORY_TILE_BACK_TEXTURE, FACTORY_TILE_FRONT_TEXTURE } from './FactoryTile.js';
+import { FactoryTile } from './FactoryTile.js';
 import { FactoryFunction } from './FactoryFunction.js';
 import { Legend } from './Legend.js';
 import { getSnapPosition } from './snap.js';
 import { checkFactoryAdjacency } from './factoryAdjacency.js';
+import { theme } from './theme.js';
 
 const GRID_UNIT_SIZE = 32;
 const GRID_SPAN = 640;
@@ -15,17 +16,21 @@ const GAP_BELOW_GRID = 30;
 const TILE_GAP = 30;
 
 const app = new Application();
-await app.init({ background: '#1a1a1a', resizeTo: window });
+await app.init({ background: theme.sheet, resizeTo: window });
 document.getElementById('app').appendChild(app.canvas);
-
-await Assets.load([FACTORY_TILE_BACK_TEXTURE, FACTORY_TILE_FRONT_TEXTURE]);
 
 // Stage-level hit area + pointermove listening lets Tile track the pointer
 // even when the drag outruns the tile's own hit area between events.
 app.stage.eventMode = 'static';
 app.stage.hitArea = app.screen;
 
-const grid = new Grid({ unitSize: GRID_UNIT_SIZE, width: GRID_SPAN, height: GRID_SPAN });
+const grid = new Grid({
+  unitSize: GRID_UNIT_SIZE,
+  width: GRID_SPAN,
+  height: GRID_SPAN,
+  lineColor: theme.line,
+  lineAlpha: 0.2,
+});
 grid.x = Math.round((app.screen.width - grid.getPixelWidth()) / 2);
 grid.y = GRID_TOP_MARGIN;
 app.stage.addChild(grid);

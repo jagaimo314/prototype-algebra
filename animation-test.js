@@ -1,8 +1,9 @@
-import { Application, Assets, Container } from 'pixi.js';
-import { FactoryTile, FACTORY_TILE_BACK_TEXTURE, FACTORY_TILE_FRONT_TEXTURE } from './FactoryTile.js';
+import { Application, Container } from 'pixi.js';
+import { FactoryTile } from './FactoryTile.js';
 import { FactoryFunction } from './FactoryFunction.js';
 import { ValueTile } from './ValueTile.js';
 import { checkFactoryAdjacency } from './factoryAdjacency.js';
+import { theme } from './theme.js';
 
 // A standalone harness for debugging a single factory's popup animation in
 // isolation, without dragging tiles through the full game. Each rig gets its
@@ -14,10 +15,8 @@ const RIGS = [
 ];
 
 const app = new Application();
-await app.init({ background: '#1a1a1a', resizeTo: window });
+await app.init({ background: theme.sheet, resizeTo: window });
 document.getElementById('app').appendChild(app.canvas);
-
-await Assets.load([FACTORY_TILE_BACK_TEXTURE, FACTORY_TILE_FRONT_TEXTURE]);
 
 app.stage.eventMode = 'static';
 app.stage.hitArea = app.screen;

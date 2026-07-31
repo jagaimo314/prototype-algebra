@@ -39,9 +39,11 @@ function scheduleFactoryApplication(unitTile, factoryTile) {
       unitTile.position.copyFrom(contentLayer.toLocal(globalPos));
 
       // Targets are now local to the factory tile itself (contentLayer has no
-      // offset of its own), not the factory's position on the stage.
+      // offset of its own), not the factory's position on the stage. Centred on
+      // both axes so the carrier travels straight along the machine's port line
+      // into its body, where the drawing's opaque fills conceal it.
       const targetX = (factoryTile.unitSize - unitTile.unitSize) / 2;
-      const targetY = factoryTile.unitSize / 2;
+      const targetY = (factoryTile.unitSize - unitTile.unitSize) / 2;
 
       tween(unitTile, { x: targetX, y: targetY }, ENTER_DURATION_MS).then(() => {
         resolve(applyFactory(unitTile, factoryTile));

@@ -1,43 +1,42 @@
-import { Container, Sprite } from 'pixi.js';
+import { Container } from 'pixi.js';
 import { Tile } from './Tile.js';
-
-export const FACTORY_TILE_BACK_TEXTURE = '/assets/factory_64_64_back.png';
-export const FACTORY_TILE_FRONT_TEXTURE = '/assets/factory_64_64_front.png';
+import { MachineDrawing } from './MachineDrawing.js';
 
 export class FactoryTile extends Tile {
+  // Line art needs room — a hopper, legs and body hatching are illegible at 64.
+  // Still a power of two, so Tile's constructor check is satisfied.
+  static SIZE = 128;
+
   constructor(stage) {
-    super(stage, { unitSize: 64 });
+    super(stage, { unitSize: FactoryTile.SIZE });
     this.factoryFunction = null;
   }
 
-  // Three layers, back-to-front: the door's far side, a content layer for
-  // whatever Tile is passing through, then the door's near side — so a tile
-  // in contentLayer reads as behind the front of the door but in front of
-  // the back of it. The textures must already be loaded (see Assets.load in
-  // main.js) since this runs synchronously from the Tile constructor.
+  // Two layers: a content layer for whatever Tile is passing through, then the
+  // machine drawn on top of it. The drawing's paper-coloured fills are what
+  // conceal a carrier once it has travelled inside the body, which is why the
+  // sprite's old back/front split is no longer needed.
   _createVisual() {
     const layers = new Container();
-
-    const back = Sprite.from(FACTORY_TILE_BACK_TEXTURE);
-    back.width = this.unitSize;
-    back.height = this.unitSize;
-    layers.addChild(back);
 
     this.contentLayer = new Container();
     layers.addChild(this.contentLayer);
 
-    const front = Sprite.from(FACTORY_TILE_FRONT_TEXTURE);
-    front.width = this.unitSize;
-    front.height = this.unitSize;
-    layers.addChild(front);
+    layers.addChild(new MachineDrawing({ size: this.unitSize }));
 
     return layers;
   }
 
   addFactoryFunction(factoryFunction) {
     this.factoryFunction = factoryFunction;
-    factoryFunction.x = this.unitSize / 2;
-    factoryFunction.y = this.unitSize / 2 - 6;
+
+    // Sit the glyph on the machine's operator plate rather than at the tile's
+    // centre — the plate is offset to clear the hatching on the body's left.
+    const centre = MachineDrawing.plateCentre();
+    const ratio = this.unitSize / MachineDrawing.NOMINAL;
+    factoryFunction.x = centre.x * ratio;
+    factoryFunction.y = centre.y * ratio;
+
     this.addChild(factoryFunction);
   }
 }

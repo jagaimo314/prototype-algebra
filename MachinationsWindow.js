@@ -1,7 +1,9 @@
 import { Container, Graphics } from 'pixi.js';
+import { theme } from './theme.js';
 
-// A white "bubble" that pops up over a FactoryTile to show that its
-// FactoryFunction is operating on an input UnitTile.
+// A paper "bubble" that pops up over a FactoryTile to show that its
+// FactoryFunction is operating on an input UnitTile. It's drawn in the sheet's
+// own stock, so it needs an outline to separate it from the sheet underneath.
 export class MachinationsWindow extends Container {
   static WIDTH = 320;
   static HEIGHT = 200;
@@ -9,10 +11,12 @@ export class MachinationsWindow extends Container {
   static CONVEYOR_BELT_HEIGHT = 16;
   static CONVEYOR_BELT_CORNER_RADIUS = 8;
   static CORNER_RADIUS = 20;
-  static BUBBLE_COLOR = 0xffffff;
-  static CONVEYOR_BELT_COLOR = 0xdfe6e9;
+  static BUBBLE_COLOR = theme.sheet;
+  static BUBBLE_BORDER_COLOR = theme.line;
+  static BUBBLE_BORDER_WIDTH = 2;
+  static CONVEYOR_BELT_COLOR = theme.sheetEdge;
 
-  static DOT_COLOR = 0x7f8c8d;
+  static DOT_COLOR = theme.line;
   static DOT_RADIUS = 8;
   static DOT_GAP = 24;
   static DOT_COUNT = 3;
@@ -25,7 +29,10 @@ export class MachinationsWindow extends Container {
     const { WIDTH, HEIGHT, CORNER_RADIUS, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS, BUBBLE_COLOR, CONVEYOR_BELT_COLOR } =
       MachinationsWindow;
 
-    const bubble = new Graphics().roundRect(0, 0, WIDTH, HEIGHT, CORNER_RADIUS).fill(BUBBLE_COLOR);
+    const bubble = new Graphics()
+      .roundRect(0, 0, WIDTH, HEIGHT, CORNER_RADIUS)
+      .fill(BUBBLE_COLOR)
+      .stroke({ width: MachinationsWindow.BUBBLE_BORDER_WIDTH, color: MachinationsWindow.BUBBLE_BORDER_COLOR });
     this.addChild(bubble);
 
     const beltY = HEIGHT - CONVEYOR_BELT_HEIGHT;
