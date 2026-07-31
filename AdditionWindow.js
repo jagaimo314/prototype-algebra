@@ -6,6 +6,11 @@ import { tween } from './animate.js';
 // A MachinationsWindow that visualizes a "+" FactoryFunction: units queue
 // up on the conveyorBelt, fed one at a time by the extruder, then all exit
 // together onto the factory's output row.
+//
+// The row that leaves *is* the value (see "How value is represented" in
+// CLAUDE.md), so extruding plain UnitTiles is correct for every input type —
+// "+3" means three more units on the belt whatever arrived. A variable input
+// leaves as [x, 1, 1, 1], which is exactly x + 3.
 export class AdditionWindow extends MachinationsWindow {
   static EXTRUDER_PIPE_WIDTH = 32;
   static EXTRUDER_PIPE_HEIGHT = 12;
@@ -22,9 +27,7 @@ export class AdditionWindow extends MachinationsWindow {
   static LEFT_MARGIN = 20;
 
   constructor(stage, unitTile, factoryTile) {
-    super(stage, unitTile);
-    this.factoryTile = factoryTile;
-    this.factoryFunction = factoryTile.factoryFunction;
+    super(stage, unitTile, factoryTile);
 
     // Units travel through this layer; masked to the bubble's own shape so
     // they're clipped while inside the extruder or past the bubble's edge.
@@ -93,9 +96,9 @@ export class AdditionWindow extends MachinationsWindow {
     const dropped = [];
 
     for (let i = 0; i < this.factoryFunction.number; i++) {
-      // 2) a newly created unit — always blue, matching the "= 1" legend
-      // swatch regardless of the input tile's own color — falls straight
-      // down from the extruder onto the belt...
+      // 2) a newly created unit — always the carrier colour, matching the
+      // "= 1" legend swatch regardless of the input tile's own color — falls
+      // straight down from the extruder onto the belt...
       const unit = new UnitTile(this._stage);
       unit.eventMode = 'none';
       unit.x = dropX;
@@ -105,13 +108,18 @@ export class AdditionWindow extends MachinationsWindow {
 
       dropped.push(unit);
 
-      // 3) ...then everything dropped so far (this one included) animates
+      // 3) that unit cost the machine a charge, so a slug leaves the gauge the
+      // moment it lands.
+      this.spendCharge();
+
+      // 4) ...then everything dropped so far (this one included) animates
       // right by one unit width, clearing the drop point for the next fall.
       await Promise.all(dropped.map((u) => tween(u, { x: u.x + UnitTile.SIZE }, AdditionWindow.SHIFT_DURATION_MS)));
-      // 4) loop continues until `dropped.length === factoryFunction.number`.
+      // 5) loop continues until `dropped.length === factoryFunction.number`,
+      // by which point the gauge is empty.
     }
 
-    // 5) only once every unit has been generated does the original tile
+    // 6) only once every unit has been generated does the original tile
     // finally move — to the left side of the most recently dropped unit
     // (now the leftmost of the group, right next to the drop point).
     const mostRecent = dropped[dropped.length - 1];
@@ -119,20 +127,20 @@ export class AdditionWindow extends MachinationsWindow {
 
     const units = [this.tileOnBelt, ...dropped];
 
-    // 6) slide the whole row right, clear of the bubble's visible area (the
+    // 7) slide the whole row right, clear of the bubble's visible area (the
     // belt mask clips them from view once they pass its right edge) —
     // last-in-first-out, so the most recently generated unit leads and the
     // original tile leaves last.
     await this._clearBubble(units);
 
-    // 7) hide the bubble now that the row is safely out of sight behind it.
+    // 8) hide the bubble now that the row is safely out of sight behind it.
     this.visible = false;
 
-    // 8) reappear hidden behind the factory tile, then slide out from behind
+    // 9) reappear hidden behind the factory tile, then slide out from behind
     // it to the right, into the final output row — same LIFO order.
     await this._emergeFromFactory(units);
 
-    // 9) wait, then the caller closes the window.
+    // 10) wait, then the caller closes the window.
     await new Promise((resolve) => setTimeout(resolve, AdditionWindow.CLOSE_WAIT_MS));
 
     return units;

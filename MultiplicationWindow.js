@@ -29,9 +29,7 @@ export class MultiplicationWindow extends MachinationsWindow {
   static CLEAR_MARGIN = 20;
 
   constructor(stage, unitTile, factoryTile) {
-    super(stage, unitTile);
-    this.factoryTile = factoryTile;
-    this.factoryFunction = factoryTile.factoryFunction;
+    super(stage, unitTile, factoryTile);
 
     // Units travel through this layer; masked to the bubble's own shape so
     // they're clipped past the bubble's edge.
@@ -124,8 +122,11 @@ export class MultiplicationWindow extends MachinationsWindow {
         tween(tile, { y: downY }, MultiplicationWindow.LOWER_DURATION_MS),
       ]);
 
-      // 5) Stamp out a fresh instance in its place, matching the input
-      // tile's own class (so a ValueTile input stamps copies of its value).
+      // 5) Stamp out a fresh instance in its place, matching the input tile's
+      // own class. This polymorphism is the mechanic, not a convenience: a
+      // value stamps copies of its value, a variable stamps variables, and the
+      // resulting row *is* the product — three copies of `x` is 3x. Hardcoding
+      // a UnitTile here would break every input type except a plain unit.
       const stamped = new tile.constructor(this._stage, { color: originalColor, value: originalValue });
       stamped.eventMode = 'none';
       stamped.x = stampX;
@@ -133,32 +134,37 @@ export class MultiplicationWindow extends MachinationsWindow {
       this.beltLayer.addChild(stamped);
       created.push(stamped);
 
-      // 6) Lift the gray tile back up while the new copy slides right to
+      // 6) Each stamp costs the machine a charge, so a slug leaves the gauge
+      // as the copy appears.
+      this.spendCharge();
+
+      // 7) Lift the gray tile back up while the new copy slides right to
       // clear the stamping spot for the next one.
       await Promise.all([
         tween(this.clawHead, { y: upY }, MultiplicationWindow.LIFT_DURATION_MS),
         tween(tile, { y: upY }, MultiplicationWindow.LIFT_DURATION_MS),
         tween(stamped, { x: stampX + i * UnitTile.SIZE }, MultiplicationWindow.SHIFT_DURATION_MS),
       ]);
-      // 7) loop continues until `created.length === factoryFunction.number`.
+      // 8) loop continues until `created.length === factoryFunction.number`,
+      // by which point the gauge is empty.
     }
 
     Ticker.shared.remove(this._onTick);
 
-    // 8) slide the stamped row right, clear of the bubble's visible area —
+    // 9) slide the stamped row right, clear of the bubble's visible area —
     // last-in-first-out, so the most recently stamped copy leads. The gray
     // template tile isn't part of `created`, so it's simply left behind.
     await this._clearBubble(created);
 
-    // 9) hide the bubble now that the row is safely out of sight behind it.
+    // 10) hide the bubble now that the row is safely out of sight behind it.
     this.visible = false;
 
-    // 10) reappear hidden behind the factory tile, then slide out from
+    // 11) reappear hidden behind the factory tile, then slide out from
     // behind it to the right, into the final output row — same LIFO order.
     // The gray template tile is discarded along with the window.
     await this._emergeFromFactory(created);
 
-    // 11) wait, then the caller closes the window.
+    // 12) wait, then the caller closes the window.
     await new Promise((resolve) => setTimeout(resolve, MultiplicationWindow.CLOSE_WAIT_MS));
 
     return created;

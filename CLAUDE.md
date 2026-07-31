@@ -101,9 +101,41 @@ Once the stage is scaled, an unrounded `toGlobal`/`toLocal` round-trip comes bac
 - **`Tile`** (`Tile.js`) is the base class for all draggable objects. It **requires `unitSize` to be a power of 2** and throws otherwise — tiles can only be resized by doubling. To enlarge everything for touch, scale the stage; don't relax the check. Drag-follow uses a **stage-level** `pointermove` listener (not the tile's own), so drags keep tracking the cursor even when movement outruns the tile's hit area between frames. On `pointerup`/`pointerupoutside` it emits `tiledragend` with itself as the payload. `setColor()` redraws the fill rather than using Pixi's `tint`, which multiplies and so can't produce a true neutral gray.
   - **`UnitTile`** — 32px, the carrier. Unlabelled; the `Legend` says what it's worth.
   - **`ValueTile`** — 32px, carrying an explicit numeric `value` as a text label. Only used in `sandbox.js` and `animation-test.js`.
+  - **`VariableTile`** — a `ValueTile` whose `value` is a symbol (`'x'`) rather than a number, drawn hollow: paper fill, coloured outline. The symbol travels in `value` specifically so it survives `MultiplicationWindow`'s `new tile.constructor(stage, { color, value })`. Its `_paintVisual` puts the tile's colour in the *stroke*, so `setColor` still lands somewhere visible.
   - **`FactoryTile`** — **128px** (`FactoryTile.SIZE`). Line art is illegible at 64 — the hopper and hatching vanish — and 128 is still a power of two. Its visual is a `contentLayer` (for a passing carrier) with a `MachineDrawing` on top.
 
 `Tile`'s stroke colour is deliberately left at `0x2c3e50` rather than themed, because `Panel` builds its slots from `UnitTile`s and the panel is meant to stay pixel-identical. If you theme that stroke, the panel changes with it.
+
+### How value is represented
+
+**A value is a collection of tiles, not a number written on one tile.** The row a
+machine emits *is* the quantity, read by adding its terms together. This is the
+single most important idea in the codebase and everything downstream assumes it:
+
+| input | machine | output row | reads as |
+| --- | --- | --- | --- |
+| `x` | `+3` | `[x, 1, 1, 1]` | `x + 3` |
+| `x` | `×3` | `[x, x, x]` | `3x` |
+| `5` | `+3` | `[5, 1, 1, 1]` | `8` |
+| `5` | `×3` | `[5, 5, 5]` | `15` |
+
+Three consequences that are easy to get wrong:
+
+- **Coefficients are free — don't add one.** There is no `2x` tile and there
+  shouldn't be, because two `x` tiles side by side already *is* `2x`. Any urge to
+  put a `coefficient` field on a tile is a sign of having slipped back into
+  thinking of a value as a single scalar.
+- **Unlike terms are allowed to coexist.** `[x, 1, 1, 1]` is a perfectly good
+  unsimplified result; nothing has to collapse it. That's what leaves room for
+  "combine like terms" to become a player action later rather than an invisible
+  step.
+- **`MultiplicationWindow`'s `new tile.constructor(...)` stamping is
+  load-bearing.** Copies must match the input's class so a variable multiplies
+  into variables. Replacing it with a hardcoded `new UnitTile(...)` would break
+  variables and `ValueTile`s alike.
+
+Correspondingly, `AdditionWindow` extruding plain `UnitTile`s is correct for
+every input type: `+3` means three more units on the belt whatever arrived.
 
 ### Factory application flow
 
@@ -118,9 +150,13 @@ Both order their exits **LIFO** (last created leads, original leaves last) via `
 
 `GOAL_COUNT` is 4, so `+3` (1 input + 3 extruded) solves it and `×3` (3 stamped copies) does not. That asymmetry is the puzzle — keep it in mind when changing either window's output count.
 
-### Goal panel
+### Goal panel — a placeholder
 
-**`Panel`** (`Panel.js`) is a column of empty `UnitTile` slots sized to `goalCount`. `getSlotPosition(i)` / `getOverflowPosition(i)` return stage-space targets for the caller to tween arriving tiles toward; `evaluate(tiles)` colors them — green for filled slots, red for overflow tiles and for slots left empty. **It is deliberately unthemed** and has been held pixel-identical through every visual pass so far.
+**`Panel`** (`Panel.js`) is a column of empty `UnitTile` slots sized to `goalCount`. `getSlotPosition(i)` / `getOverflowPosition(i)` return stage-space targets for the caller to tween arriving tiles toward; `evaluate(tiles)` colors them — green for filled slots, red for overflow tiles and for slots left empty.
+
+**How a goal is represented is not settled, and this panel is a stand-in until it is.** Don't build on its shape or treat its behaviour as intended design. In particular it compares `tiles.length` against `goalCount`, which counts a `VariableTile` as one unit — harmless while variables don't reach it, wrong the moment they do, and not worth patching before the goal model is decided.
+
+It is also deliberately unthemed, and has been held pixel-identical through every visual pass so far.
 
 ### Animation
 
@@ -148,7 +184,7 @@ Deliberate prototype-stage gaps, listed so they aren't mistaken for bugs to fix 
 - **No reset.** `puzzleStarted` in `main.js` latches `true` permanently, so a wrong first choice needs a page reload. Any fix has to be wordless to match the design direction.
 - **One machine, one station.** Chaining machines into an expression is the next design problem, not an oversight.
 - **The machination windows' internals are still unthemed.** The extruder pipe, claw and arm are hardcoded greys and read as foreign against paper. The bubble and belt are themed; the mechanism inside is not.
-- **Large results overrun the panel.** `getOverflowPosition` keeps extending the column downward, off the board. Fine for `+3`; broken for anything with real multiplication in it.
+- **The goal panel is a placeholder** (see above), so its limits aren't bugs to fix: `getOverflowPosition` runs the column off the board for large results, and `evaluate` counts a variable as one unit. Both wait on the goal model.
 - **The sheet is mostly empty.** 29 × 14 cells with a single station on it.
 - `ValueTile`'s non-text ("visual") representation mode is a TODO, not implemented.
 - **`node_modules` is tracked in git** — it came in with the initial commit and has not been cleaned up.

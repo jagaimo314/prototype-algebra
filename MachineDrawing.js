@@ -15,9 +15,15 @@ export class MachineDrawing extends Container {
   // Authored geometry, all in NOMINAL units.
   static PORT_Y = 64; // the line a carrier travels along
   static BODY = { x: 28, y: 28, width: 72, height: 64 };
-  static PLATE = { x: 43, y: 44, width: 42, height: 28 };
+  static PLATE = { x: 44, y: 44, width: 37, height: 28 };
   static HATCH_WIDTH = 15;
   static HATCH_STEP = 10;
+
+  // Where a Magazine stands: on the body's right flank, between the operator
+  // plate and the body wall, growing upward from its floor. At MAX_CHARGES the
+  // tube is 59 tall, which is exactly the body's clear inner height — that fit
+  // is what caps the magazine at ten rather than any drawing convention.
+  static MAGAZINE = { x: 84, floor: 89, width: 13, pitch: 5.5 };
 
   static OUTLINE_WIDTH = 2.2;
   static DETAIL_WIDTH = 1.4;

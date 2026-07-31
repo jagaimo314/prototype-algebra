@@ -2,6 +2,7 @@ import { Application, Container } from 'pixi.js';
 import { FactoryTile } from './FactoryTile.js';
 import { FactoryFunction } from './FactoryFunction.js';
 import { ValueTile } from './ValueTile.js';
+import { VariableTile } from './VariableTile.js';
 import { checkFactoryAdjacency } from './factoryAdjacency.js';
 import { theme } from './theme.js';
 
@@ -9,9 +10,35 @@ import { theme } from './theme.js';
 // isolation, without dragging tiles through the full game. Each rig gets its
 // own Container so "Reset" can destroy everything the animation spawned
 // (window, dropped/stamped tiles, output row) in one shot and replay it.
+//
+// `createInput` decides what gets fed in, which is how the variable rig checks
+// that MultiplicationWindow's `new tile.constructor(...)` stamping preserves
+// the tile's class rather than quietly producing blanks.
 const RIGS = [
-  { buttonId: 'reset-addition', operator: '+', number: 3, x: 400, y: 400 },
-  { buttonId: 'reset-multiplication', operator: '×', number: 3, x: 900, y: 400 },
+  {
+    buttonId: 'reset-addition',
+    operator: '+',
+    number: 3,
+    x: 300,
+    y: 380,
+    createInput: (stage) => new ValueTile(stage, { value: 5 }),
+  },
+  {
+    buttonId: 'reset-multiplication',
+    operator: '×',
+    number: 3,
+    x: 760,
+    y: 380,
+    createInput: (stage) => new ValueTile(stage, { value: 5 }),
+  },
+  {
+    buttonId: 'reset-variable',
+    operator: '×',
+    number: 3,
+    x: 1220,
+    y: 380,
+    createInput: (stage) => new VariableTile(stage),
+  },
 ];
 
 const app = new Application();
@@ -21,7 +48,7 @@ document.getElementById('app').appendChild(app.canvas);
 app.stage.eventMode = 'static';
 app.stage.hitArea = app.screen;
 
-function spawnRig({ operator, number, x, y }) {
+function spawnRig({ operator, number, x, y, createInput }) {
   const container = new Container();
   container.x = x;
   container.y = y;
@@ -31,8 +58,10 @@ function spawnRig({ operator, number, x, y }) {
   container.addChild(factoryTile);
   factoryTile.addFactoryFunction(new FactoryFunction({ operator, number }));
 
-  const inputTile = new ValueTile(app.stage, { value: 5 });
+  const inputTile = createInput(app.stage);
   inputTile.x = -inputTile.unitSize;
+  // Centre on the machine's port line, the way main.js places the input.
+  inputTile.y = Math.round((factoryTile.unitSize - inputTile.unitSize) / 2);
   container.addChild(inputTile);
 
   return { container, factoryTile, inputTile };

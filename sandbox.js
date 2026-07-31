@@ -2,6 +2,7 @@ import { Application } from 'pixi.js';
 import { Grid } from './Grid.js';
 import { UnitTile } from './UnitTile.js';
 import { ValueTile } from './ValueTile.js';
+import { VariableTile } from './VariableTile.js';
 import { FactoryTile } from './FactoryTile.js';
 import { FactoryFunction } from './FactoryFunction.js';
 import { Legend } from './Legend.js';
@@ -72,6 +73,12 @@ valueTile.x = multiplyTile.x + multiplyTile.unitSize + TILE_GAP;
 valueTile.y = tileRowY;
 valueTile.on('tiledragend', handleUnitTileDrop);
 app.stage.addChild(valueTile);
+
+const variableTile = new VariableTile(app.stage);
+variableTile.x = valueTile.x + valueTile.unitSize + TILE_GAP;
+variableTile.y = tileRowY;
+variableTile.on('tiledragend', handleUnitTileDrop);
+app.stage.addChild(variableTile);
 
 function handleTileDrop(tile) {
   const snapPosition = getSnapPosition(tile, grid);

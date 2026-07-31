@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from './theme.js';
+import { Magazine } from './Magazine.js';
 
 // A paper "bubble" that pops up over a FactoryTile to show that its
 // FactoryFunction is operating on an input UnitTile. It's drawn in the sheet's
@@ -22,9 +23,16 @@ export class MachinationsWindow extends Container {
   static DOT_COUNT = 3;
   static DOTS_VISIBLE_MS = 3000;
 
-  constructor(stage, unitTile) {
+  // The machine's magazine, repeated large against the bubble's right edge so
+  // the charge being spent is visible while the work that spends it happens.
+  // Its floor clears the belt, so units crossing to the exit never run over it.
+  static MAGAZINE = { right: 22, floor: 148, width: 26, pitch: 12 };
+
+  constructor(stage, unitTile, factoryTile = null) {
     super();
     this._stage = stage;
+    this.factoryTile = factoryTile;
+    this.factoryFunction = factoryTile ? factoryTile.factoryFunction : null;
 
     const { WIDTH, HEIGHT, CORNER_RADIUS, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS, BUBBLE_COLOR, CONVEYOR_BELT_COLOR } =
       MachinationsWindow;
@@ -50,6 +58,32 @@ export class MachinationsWindow extends Container {
     unitTile.y = beltY - unitTile.unitSize;
     this.addChild(unitTile);
     this.tileOnBelt = unitTile;
+
+    this.magazine = this.factoryFunction ? this._buildMagazine() : null;
+  }
+
+  _buildMagazine() {
+    const { right, floor, width, pitch } = MachinationsWindow.MAGAZINE;
+
+    const magazine = new Magazine({
+      capacity: this.factoryFunction.number,
+      pitch,
+      width,
+      strokeWidth: MachinationsWindow.BUBBLE_BORDER_WIDTH,
+    });
+    magazine.position.set(
+      MachinationsWindow.WIDTH - right - width,
+      floor - magazine.tubeHeight,
+    );
+    this.addChild(magazine);
+
+    return magazine;
+  }
+
+  // Subclasses call this as each output leaves the machinery, so the gauge
+  // empties in step with the work rather than all at once at the end.
+  spendCharge() {
+    if (this.magazine) this.magazine.spend();
   }
 
   // Shows a row of dots centered in the bubble; resolves once they've

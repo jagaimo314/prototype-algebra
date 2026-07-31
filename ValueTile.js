@@ -9,6 +9,9 @@ export class ValueTile extends Tile {
   static SIZE = 32;
   static DEFAULT_COLOR = theme.carrier;
   static LABEL_FONT_SIZE = 16;
+  // Read through `this.constructor` so a subclass drawn on a different ground
+  // can supply its own without reimplementing the label.
+  static LABEL_COLOR = theme.carrierLabel;
 
   constructor(stage, { color = ValueTile.DEFAULT_COLOR, value } = {}) {
     super(stage, { unitSize: ValueTile.SIZE, color });
@@ -18,9 +21,9 @@ export class ValueTile extends Tile {
       text: `${value}`,
       style: {
         fontFamily: 'Arial',
-        fontSize: ValueTile.LABEL_FONT_SIZE,
+        fontSize: this.constructor.LABEL_FONT_SIZE,
         fontWeight: 'bold',
-        fill: theme.carrierLabel,
+        fill: this.constructor.LABEL_COLOR,
       },
     });
     this._label.anchor.set(0.5);

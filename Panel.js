@@ -5,6 +5,11 @@ import { UnitTile } from './UnitTile.js';
 // slots the player needs to fill exactly. Tiles that land correctly turn
 // green; any slots left empty, or any excess tiles beyond what's needed,
 // turn red.
+//
+// PLACEHOLDER. How a goal is represented hasn't been settled, and this stands
+// in until it is — don't build on its shape. `evaluate` compares tile count
+// against goalCount, which treats a VariableTile as one unit; that's wrong,
+// but not worth patching before the goal model is decided.
 export class Panel extends Container {
   static PADDING = 16;
   static SLOT_GAP = 10;
