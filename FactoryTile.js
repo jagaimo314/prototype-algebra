@@ -1,7 +1,8 @@
-import { Container } from 'pixi.js';
+import { Container, Rectangle } from 'pixi.js';
 import { Tile } from './Tile.js';
 import { MachineDrawing } from './MachineDrawing.js';
 import { Magazine } from './Magazine.js';
+import { tween } from './animate.js';
 
 export class FactoryTile extends Tile {
   // Line art needs room — a hopper, legs and body hatching are illegible at 64.
@@ -13,10 +14,13 @@ export class FactoryTile extends Tile {
   // rule about arithmetic.
   static MAX_CHARGES = Magazine.MAX_CHARGES;
 
+  static SHED_DURATION_MS = 180;
+
   constructor(stage) {
     super(stage, { unitSize: FactoryTile.SIZE });
     this.factoryFunction = null;
     this.magazine = null;
+    this.card = null;
   }
 
   // Two layers: a content layer for whatever Tile is passing through, then the
@@ -73,5 +77,41 @@ export class FactoryTile extends Tile {
   // has finished the tube stands empty — see applyFactory.js.
   emptyMagazine() {
     if (this.magazine) this.magazine.setCharges(0);
+  }
+
+  // Hangs the tray card behind the machine, centred, as a child rather than a
+  // sibling — so the whole card is what the player grabs and drags.
+  //
+  // Added at index 0 so it sits under the contentLayer and the drawing: a
+  // carrier passing through the machine must not slide over the card.
+  //
+  // The explicit hitArea is required, not a nicety. Pixi's default eventMode is
+  // 'passive', which skips hit testing on non-interactive children, so the
+  // card's graphics alone would leave the machine as the only grabbable part —
+  // the card would look draggable everywhere and only work in the middle.
+  attachCard(card) {
+    const inset = card.inset(this.unitSize);
+    card.position.set(-inset.x, -inset.y);
+    this.addChildAt(card, 0);
+    this.card = card;
+    this.hitArea = new Rectangle(-inset.x, -inset.y, card.cardWidth, card.cardHeight);
+  }
+
+  // Once the machine is placed on the sheet it stops being a card and becomes
+  // part of the drawing, so the backing fades out and goes away. Safe to call
+  // when there's no card. Resolves when the card is gone.
+  shedCard() {
+    const card = this.card;
+    if (!card) return Promise.resolve();
+
+    this.card = null;
+
+    // Back to the machine's own footprint now that there's no card around it.
+    this.hitArea = new Rectangle(0, 0, this.unitSize, this.unitSize);
+
+    return tween(card, { alpha: 0 }, FactoryTile.SHED_DURATION_MS).then(() => {
+      this.removeChild(card);
+      card.destroy({ children: true });
+    });
   }
 }

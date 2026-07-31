@@ -100,12 +100,15 @@ const homePositions = new Map();
 let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
 
 for (const machine of MACHINES) {
-  const card = new MachineCard({ width: CARD.width, height: CARD.height });
-  card.position.set(cardX, CARD.y);
-  app.stage.addChild(card);
-
   const factoryTile = new FactoryTile(app.stage);
-  const home = card.getTilePosition(factoryTile.unitSize);
+
+  // The card hangs off the tile rather than sitting under it on the stage, so
+  // dragging a machine picks the whole card up with it.
+  const card = new MachineCard({ width: CARD.width, height: CARD.height });
+  factoryTile.attachCard(card);
+
+  const inset = card.inset(factoryTile.unitSize);
+  const home = { x: cardX + inset.x, y: CARD.y + inset.y };
   factoryTile.position.set(home.x, home.y);
   factoryTile.on('tiledragend', handleFactoryDrop);
   app.stage.addChild(factoryTile);
@@ -134,6 +137,9 @@ function handleFactoryDrop(factoryTile) {
 
   // Committed — dragging it back out mid-animation would strand the sequence.
   factoryTile.eventMode = 'none';
+
+  // On the sheet it's a machine, not a card, so the backing goes away.
+  factoryTile.shedCard();
 
   checkFactoryAdjacency(inputTile, new Set([factoryTile])).then((producedTiles) => {
     if (producedTiles) sendToPanel(producedTiles);

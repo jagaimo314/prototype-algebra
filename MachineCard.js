@@ -30,12 +30,13 @@ export class MachineCard extends Container {
     this.addChild(face);
   }
 
-  // Where a tile of `size` sits to be centred on this card, in whatever space
-  // the card itself is positioned in.
-  getTilePosition(size) {
+  // How far a tile of `size` sits inside the card once centred on it. Used
+  // both to hang the card behind a tile and to convert a card's slot in the
+  // tray into that tile's resting position, so the two can't drift apart.
+  inset(size) {
     return {
-      x: this.x + Math.round((this.cardWidth - size) / 2),
-      y: this.y + Math.round((this.cardHeight - size) / 2),
+      x: Math.round((this.cardWidth - size) / 2),
+      y: Math.round((this.cardHeight - size) / 2),
     };
   }
 }

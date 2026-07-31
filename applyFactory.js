@@ -7,6 +7,17 @@ export function applyFactory(unitTile, factoryTile) {
   const factoryFunction = factoryTile.factoryFunction;
   if (!factoryFunction) return Promise.resolve(null);
 
+  return runFactory(unitTile, factoryTile, factoryFunction).then((units) => {
+    // A run spends every charge the machine was loaded with — the window's
+    // gauge emptied a slug at a time as it worked, and the tile's own magazine
+    // now matches it. A run that never happened (an operator with no window)
+    // costs nothing, so the tube is left alone.
+    if (units) factoryTile.emptyMagazine();
+    return units;
+  });
+}
+
+function runFactory(unitTile, factoryTile, factoryFunction) {
   switch (factoryFunction.operator) {
     case '+':
       return applyFactoryAddition(unitTile, factoryTile);

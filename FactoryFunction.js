@@ -3,17 +3,27 @@ import { theme } from './theme.js';
 
 export class FactoryFunction extends Container {
   static FONT_SIZE = 19;
+  // A two-digit number is three glyphs wide, which overhangs the operator
+  // plate at the full size. Machines can be loaded to ten, so this is a size
+  // the board actually reaches.
+  static COMPACT_FONT_SIZE = 16;
+  static COMPACT_FROM_LENGTH = 3;
 
   constructor({ operator, number }) {
     super();
     this.operator = operator;
     this.number = number;
 
+    const label = `${operator}${number}`;
+
     const text = new Text({
-      text: `${operator}${number}`,
+      text: label,
       style: {
         fontFamily: 'Arial',
-        fontSize: FactoryFunction.FONT_SIZE,
+        fontSize:
+          label.length >= FactoryFunction.COMPACT_FROM_LENGTH
+            ? FactoryFunction.COMPACT_FONT_SIZE
+            : FactoryFunction.FONT_SIZE,
         fontWeight: 'bold',
         fill: theme.line,
       },
