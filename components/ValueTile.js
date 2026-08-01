@@ -1,6 +1,6 @@
 import { Text } from 'pixi.js';
 import { Tile } from './Tile.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // A tile that carries an explicit numeric value, shown symbolically as text
 // for now. A non-text ("visual") representation is a possible future mode

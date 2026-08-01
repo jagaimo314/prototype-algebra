@@ -1,18 +1,18 @@
 import { Application, Rectangle } from 'pixi.js';
-import { Sheet } from './Sheet.js';
-import { DraftingTable } from './DraftingTable.js';
-import { Dropzone } from './Dropzone.js';
-import { MachineCard } from './MachineCard.js';
-import { ValueTile } from './ValueTile.js';
-import { VariableTile } from './VariableTile.js';
-import { MachineTile } from './MachineTile.js';
-import { MachineFunction } from './MachineFunction.js';
-import { Legend } from './Legend.js';
-import { checkMachineAdjacency } from './machineAdjacency.js';
-import { tween } from './animate.js';
+import { Sheet } from './components/Sheet.js';
+import { DraftingTable } from './components/DraftingTable.js';
+import { Dropzone } from './components/Dropzone.js';
+import { MachineCard } from './components/MachineCard.js';
+import { ValueTile } from './components/ValueTile.js';
+import { VariableTile } from './components/VariableTile.js';
+import { MachineTile } from './components/MachineTile.js';
+import { MachineFunction } from './components/MachineFunction.js';
+import { Legend } from './components/Legend.js';
+import { checkMachineAdjacency } from './utils/machineAdjacency.js';
+import { tween } from './utils/animate.js';
 import { theme } from './theme.js';
 import { PUZZLES } from './puzzles.js';
-import { parsePuzzle, isCorrect } from './puzzle.js';
+import { parsePuzzle, isCorrect } from './utils/puzzle.js';
 import {
   BOARD,
   GRID_UNIT_SIZE,

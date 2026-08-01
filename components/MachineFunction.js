@@ -1,5 +1,5 @@
 import { Container, Text } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 export class MachineFunction extends Container {
   static FONT_SIZE = 19;

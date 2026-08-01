@@ -1,5 +1,5 @@
 import { Tile } from './Tile.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 export class UnitTile extends Tile {
   static SIZE = 32;

@@ -1,7 +1,7 @@
 import { Container, Graphics, Ticker } from 'pixi.js';
 import { MachinationsWindow } from './MachinationsWindow.js';
 import { UnitTile } from './UnitTile.js';
-import { tween } from './animate.js';
+import { tween } from '../utils/animate.js';
 
 // A MachinationsWindow that visualizes a "×" MachineFunction: a claw grabs
 // the input tile, grays it out as a stamping template, then repeatedly lowers

@@ -1,8 +1,8 @@
 import { Container, Graphics } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 import { Magazine } from './Magazine.js';
 import { MachineDrawing } from './MachineDrawing.js';
-import { tween } from './animate.js';
+import { tween } from '../utils/animate.js';
 
 // A paper "bubble" that pops up over a MachineTile to show that its
 // MachineFunction is operating on an input UnitTile. It's drawn in the sheet's

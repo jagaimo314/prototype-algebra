@@ -1,5 +1,5 @@
-import { AdditionWindow } from './AdditionWindow.js';
-import { MultiplicationWindow } from './MultiplicationWindow.js';
+import { AdditionWindow } from '../components/AdditionWindow.js';
+import { MultiplicationWindow } from '../components/MultiplicationWindow.js';
 
 // Returns a Promise resolving with the output UnitTiles the machine
 // produced, or null if the machine has no function set.

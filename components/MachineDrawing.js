@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // The machine, drawn as patent-style line art rather than a sprite: hopper,
 // hatched body, legs and feet, inlet and outlet stubs, and a blank plate for

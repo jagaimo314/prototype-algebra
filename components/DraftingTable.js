@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // The wooden surface the whole board sits on. The grain is a run of slightly
 // slanted translucent streaks over a flat base — cheap, and enough to read as

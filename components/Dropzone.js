@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // The one station on the sheet where a machine may be placed, drawn the way an
 // unoccupied component reads on a drawing: a dashed outline of what fits, with

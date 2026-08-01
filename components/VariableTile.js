@@ -1,5 +1,5 @@
 import { ValueTile } from './ValueTile.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // A tile holding an unknown rather than a number. It travels the machine
 // exactly like a ValueTile and needs no special handling in the machines: a

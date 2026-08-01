@@ -1,7 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { MachinationsWindow } from './MachinationsWindow.js';
 import { UnitTile } from './UnitTile.js';
-import { tween } from './animate.js';
+import { tween } from '../utils/animate.js';
 
 // A MachinationsWindow that visualizes a "+" MachineFunction: units queue
 // up on the conveyorBelt, fed one at a time by the extruder, then all exit

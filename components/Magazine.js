@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // A machine's charge magazine: a tube of stacked slugs, one slug per firing.
 // Remaining charges are solid ink resting on the tube's floor the way a

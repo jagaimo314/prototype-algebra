@@ -1,6 +1,6 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { UnitTile } from './UnitTile.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // A static reference shown once, in the sheet's top margin: what a plain
 // carrier (unlabelled) is worth.

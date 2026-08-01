@@ -34,6 +34,16 @@ The board is a **drafting table** with a **drawing sheet** pinned to it. The dra
 
 A PixiJS (v8) prototype. There is no framework or state-management abstraction beyond Vite — each entry script wires everything together directly on the Pixi stage.
 
+### Where files live
+
+Three places, and the split is by *what a module is*, not by what it's for:
+
+- **`components/`** — every class that draws itself. All of these are Pixi `Container` subclasses: `Tile` and its descendants, the board furniture (`DraftingTable`, `Sheet`, `Grid`, `Legend`, `Dropzone`, `MachineCard`, `Panel`), the machine parts (`MachineDrawing`, `MachineFunction`, `MachineTile`, `Magazine`) and the machination windows.
+- **`utils/`** — the modules that are a function rather than a class: `animate.js`, `applyMachine.js`, `machineAdjacency.js`, `puzzle.js`, `snap.js`.
+- **the root** — the three entry scripts (`main.js`, `sandbox.js`, `animation-test.js`) beside their HTML, plus the plain-data modules they read: `theme.js`, `layout.js`, `puzzles.js`. Those three are neither drawings nor behaviour, which is why they stay out of both folders.
+
+A new module goes wherever that test puts it: if it `extends Container`, it's a component; if it exports functions, it's a util.
+
 ### Naming: a machine is not a factory
 
 **One unit that performs one operation is a `Machine`.** A *factory* is what you get by composing several of them — it is the whole assembly, not a part of it. Everything the board currently places is a single machine, so nothing in the codebase is named `Factory` any more: `MachineTile`, `MachineFunction`, `machineAdjacency.js`, `applyMachine.js`, `MachineDrawing`, `MachineCard`.
@@ -64,15 +74,15 @@ Two consequences worth knowing:
 
 ### The board, front to back
 
-- **`DraftingTable`** (`DraftingTable.js`) — the full-bleed wood surface. Grain is slanted translucent streaks from a seeded LCG, so the same table is drawn every run without needing a texture.
-- **`Sheet`** (`Sheet.js`) — the paper. **Owns its `Grid`** and exposes it as `.grid`; `getGridOrigin()` returns the grid's top-left in sheet coordinates. Draws a ruled border with zone ticks (no lettering) and a stepped edge falloff — a single translucent rect for the falloff leaves a visible hard seam.
+- **`DraftingTable`** (`components/DraftingTable.js`) — the full-bleed wood surface. Grain is slanted translucent streaks from a seeded LCG, so the same table is drawn every run without needing a texture.
+- **`Sheet`** (`components/Sheet.js`) — the paper. **Owns its `Grid`** and exposes it as `.grid`; `getGridOrigin()` returns the grid's top-left in sheet coordinates. Draws a ruled border with zone ticks (no lettering) and a stepped edge falloff — a single translucent rect for the falloff leaves a visible hard seam.
 - **`Legend`** and **`Dropzone`** are children of the sheet, so they travel with it.
-- **`MachineCard`** (`MachineCard.js`) — the card a machine rests on. **Background only.** The `MachineTile` is a stage sibling positioned on top via `card.getTilePosition(size)`, so dragging never crosses coordinate spaces mid-gesture.
+- **`MachineCard`** (`components/MachineCard.js`) — the card a machine rests on. **Background only.** The `MachineTile` is a stage sibling positioned on top via `card.getTilePosition(size)`, so dragging never crosses coordinate spaces mid-gesture.
 - **`Panel`** — a goal panel, on the table to the right of the sheet. **Not on the board any more** — see "Goal panel" below.
 
 ### The machine drawing
 
-**`MachineDrawing`** (`MachineDrawing.js`) is the machine, drawn in Pixi Graphics as line art: hopper, hatched body, legs and feet, inlet and outlet stubs with flanges, and a blank operator plate.
+**`MachineDrawing`** (`components/MachineDrawing.js`) is the machine, drawn in Pixi Graphics as line art: hopper, hatched body, legs and feet, inlet and outlet stubs with flanges, and a blank operator plate.
 
 - Everything is authored in a **128-unit box** (`MachineDrawing.NOMINAL`) and the container is scaled to whatever `size` the caller asks for, so proportions hold at any tile size.
 - Hatching is long 45° diagonals clipped by a mask, because Pixi has no hatch fill.
@@ -85,7 +95,7 @@ Two consequences worth knowing:
 
 There is exactly one legal position on the sheet:
 
-- **`Dropzone`** (`Dropzone.js`) draws an unoccupied station — a dashed outline of what fits, with port stubs where a machine's inlet and outlet will land. It is a *target*, never a parent: it only reports whether a dropped tile landed close enough.
+- **`Dropzone`** (`components/Dropzone.js`) draws an unoccupied station — a dashed outline of what fits, with port stubs where a machine's inlet and outlet will land. It is a *target*, never a parent: it only reports whether a dropped tile landed close enough.
 - `accepts(tile)` is true when the tile's top-left lands within `Dropzone.FORGIVENESS` (32px) of the station's own on both axes, **plus however far the grabbed shape overhangs the tile** — read off the tile's `hitArea`, which `MachineTile.attachCard` sets to the card's full bounds. A machine still in the tray is a 128px drawing on a 168px card, so its reach works out to 52px; once the card is shed the overhang goes to zero on its own. Measuring only the drawing inside the card asked for a precision the board never advertised.
 - On `tiledragend`, `main.js` either snaps the machine exactly into the station and commits it, or tweens it back to its card. Accepted machines get `eventMode = 'none'` — dragging one back out mid-animation would strand the sequence.
 - The input `UnitTile` sits flush against the station's left edge, **centred on the port line**, which is exactly what `isAdjacentToLeft` tests for. So the moment a machine lands, the pair is already adjacent and the pipeline fires. The input is **not draggable**; the only thing the player places is a machine.
@@ -104,7 +114,7 @@ Once the stage is scaled, an unrounded `toGlobal`/`toLocal` round-trip comes bac
 
 ### Tiles
 
-- **`Tile`** (`Tile.js`) is the base class for all draggable objects. It **requires `unitSize` to be a power of 2** and throws otherwise — tiles can only be resized by doubling. To enlarge everything for touch, scale the stage; don't relax the check. Drag-follow uses a **stage-level** `pointermove` listener (not the tile's own), so drags keep tracking the cursor even when movement outruns the tile's hit area between frames. On `pointerup`/`pointerupoutside` it emits `tiledragend` with itself as the payload. `setColor()` redraws the fill rather than using Pixi's `tint`, which multiplies and so can't produce a true neutral gray.
+- **`Tile`** (`components/Tile.js`) is the base class for all draggable objects. It **requires `unitSize` to be a power of 2** and throws otherwise — tiles can only be resized by doubling. To enlarge everything for touch, scale the stage; don't relax the check. Drag-follow uses a **stage-level** `pointermove` listener (not the tile's own), so drags keep tracking the cursor even when movement outruns the tile's hit area between frames. On `pointerup`/`pointerupoutside` it emits `tiledragend` with itself as the payload. `setColor()` redraws the fill rather than using Pixi's `tint`, which multiplies and so can't produce a true neutral gray.
   - **`UnitTile`** — 32px, the carrier. Unlabelled; the `Legend` says what it's worth.
   - **`ValueTile`** — 32px, carrying an explicit numeric `value` as a text label. Only used in `sandbox.js` and `animation-test.js`.
   - **`VariableTile`** — a `ValueTile` whose `value` is a symbol (`'x'`) rather than a number, drawn hollow: paper fill, coloured outline. The symbol travels in `value` specifically so it survives `MultiplicationWindow`'s `new tile.constructor(stage, { color, value })`. Its `_paintVisual` puts the tile's colour in the *stroke*, so `setColor` still lands somewhere visible.
@@ -145,9 +155,9 @@ every input type: `+3` means three more units on the belt whatever arrived.
 
 ### Machine application flow
 
-1. **`machineAdjacency.js`** (`checkMachineAdjacency`) tests a tile against a set of `MachineTile`s for exact flush contact with the **left edge** plus vertical overlap. On a match it waits 300ms, reparents the tile into the machine's `contentLayer` (preserving on-screen position), tweens it to the machine's centre over 2s, then calls `applyMachine`. Resolves to the produced tiles, or `null` if nothing was adjacent. The travel target is centred on **both** axes so the carrier runs along the machine's port line into the body, where the drawing's opaque fills hide it.
-2. **`applyMachine.js`** dispatches on `machineFunction.operator` (`'+'` and `'×'`; anything else resolves `null`), positions the matching window above the machine, awaits `showMachinations()`, destroys the window, and returns the output tiles.
-3. **`MachinationsWindow`** (`MachinationsWindow.js`) is the base "thinking bubble": a 320×200 rounded rect drawn in the sheet's own paper stock, so it carries an ink outline to separate it from the sheet underneath. It **takes ownership of the actual input tile** (not a copy) and parks it on the belt. Its base `showMachinations()` only animates three dots — subclasses override it entirely.
+1. **`utils/machineAdjacency.js`** (`checkMachineAdjacency`) tests a tile against a set of `MachineTile`s for exact flush contact with the **left edge** plus vertical overlap. On a match it waits 300ms, reparents the tile into the machine's `contentLayer` (preserving on-screen position), tweens it to the machine's centre over 2s, then calls `applyMachine`. Resolves to the produced tiles, or `null` if nothing was adjacent. The travel target is centred on **both** axes so the carrier runs along the machine's port line into the body, where the drawing's opaque fills hide it.
+2. **`utils/applyMachine.js`** dispatches on `machineFunction.operator` (`'+'` and `'×'`; anything else resolves `null`), positions the matching window above the machine, awaits `showMachinations()`, destroys the window, and returns the output tiles.
+3. **`MachinationsWindow`** (`components/MachinationsWindow.js`) is the base "thinking bubble": a 320×200 rounded rect drawn in the sheet's own paper stock, so it carries an ink outline to separate it from the sheet underneath. It **takes ownership of the actual input tile** (not a copy) and parks it on the belt. Its base `showMachinations()` only animates three dots — subclasses override it entirely.
 4. **`AdditionWindow`** and **`MultiplicationWindow`** both add a masked `beltLayer` and end with the same two-phase handoff: `_clearBubble` slides the row right until the mask hides it, then `_emergeFromMachine` reparents each unit onto the **stage behind the machine tile** and slides it out to the right. That handoff is what lets output survive the window being destroyed.
    - `AdditionWindow` drops `number` units from an extruder, shifting the row right after each, then moves the original input in beside them. Output is `number + 1` tiles.
    - `MultiplicationWindow` grabs the input with a claw, grays it as a template, and stamps `number` copies via `new tile.constructor(...)` (so a `ValueTile` stamps `ValueTile`s). Output is `number` tiles. It drives its arm via `Ticker.shared`; that listener is removed at the end of the sequence.
@@ -172,13 +182,13 @@ Both order their exits **LIFO** (last created leads, original leaves last) via `
 
 ### Goal panel
 
-**`Panel`** (`Panel.js`) is a column of empty `UnitTile` slots sized to `goalCount`, with `getSlotPosition(i)` / `getOverflowPosition(i)` and an `evaluate(tiles)` that colors by tile count.
+**`Panel`** (`components/Panel.js`) is a column of empty `UnitTile` slots sized to `goalCount`, with `getSlotPosition(i)` / `getOverflowPosition(i)` and an `evaluate(tiles)` that colors by tile count.
 
 **It is no longer on the board.** It only ever worked when every tile was worth one, and a level's input is now a `ValueTile` — a row of `[3, 1, 1]` is three tiles and worth five, so a five-slot column next to it says nothing true. How a goal is represented is still unsettled; the file is left in place, unthemed and pixel-identical, for whatever replaces it. Don't build on its shape.
 
 ### Animation
 
-**`animate.js`** (`tween`) is a minimal dependency-free tween for numeric Pixi properties (ease-out cubic), returning a Promise. `await tween(...)` chains and `Promise.all([tween(...), tween(...)])` for simultaneous motion are the standard sequencing idiom — reach for it rather than adding a tween library.
+**`utils/animate.js`** (`tween`) is a minimal dependency-free tween for numeric Pixi properties (ease-out cubic), returning a Promise. `await tween(...)` chains and `Promise.all([tween(...), tween(...)])` for simultaneous motion are the standard sequencing idiom — reach for it rather than adding a tween library.
 
 Note when testing by hand: `tween` and Pixi's ticker both run on `requestAnimationFrame`, so a **backgrounded tab throttles the whole sequence to roughly 1fps**. An animation that looks stalled in an unfocused window is usually just throttled.
 

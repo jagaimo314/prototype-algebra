@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // The card stock a machine rests on while it's still in the tray. Only the
 // background — the MachineTile itself stays a sibling on the stage so dragging

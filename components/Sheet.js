@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { Grid } from './Grid.js';
-import { theme } from './theme.js';
+import { theme } from '../theme.js';
 
 // The drawing sheet pinned to the table: paper, a ruled border with zone ticks,
 // and the play grid inside its margins. Owns the Grid so callers get one object

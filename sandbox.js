@@ -1,13 +1,13 @@
 import { Application } from 'pixi.js';
-import { Grid } from './Grid.js';
-import { UnitTile } from './UnitTile.js';
-import { ValueTile } from './ValueTile.js';
-import { VariableTile } from './VariableTile.js';
-import { MachineTile } from './MachineTile.js';
-import { MachineFunction } from './MachineFunction.js';
-import { Legend } from './Legend.js';
-import { getSnapPosition } from './snap.js';
-import { checkMachineAdjacency } from './machineAdjacency.js';
+import { Grid } from './components/Grid.js';
+import { UnitTile } from './components/UnitTile.js';
+import { ValueTile } from './components/ValueTile.js';
+import { VariableTile } from './components/VariableTile.js';
+import { MachineTile } from './components/MachineTile.js';
+import { MachineFunction } from './components/MachineFunction.js';
+import { Legend } from './components/Legend.js';
+import { getSnapPosition } from './utils/snap.js';
+import { checkMachineAdjacency } from './utils/machineAdjacency.js';
 import { theme } from './theme.js';
 
 const GRID_UNIT_SIZE = 32;

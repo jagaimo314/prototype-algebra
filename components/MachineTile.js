@@ -2,7 +2,7 @@ import { Container, Rectangle } from 'pixi.js';
 import { Tile } from './Tile.js';
 import { MachineDrawing } from './MachineDrawing.js';
 import { Magazine } from './Magazine.js';
-import { tween } from './animate.js';
+import { tween } from '../utils/animate.js';
 
 export class MachineTile extends Tile {
   // Line art needs room — a hopper, legs and body hatching are illegible at 64.
