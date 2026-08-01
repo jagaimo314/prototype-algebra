@@ -50,7 +50,7 @@ export class Dropzone extends Container {
   // global round-trip so it holds regardless of either object's parents.
   //
   // Rounded on the way out: once the stage is scaled the round-trip comes back
-  // a hair off whole pixels, and factoryAdjacency.js compares tile edges with
+  // a hair off whole pixels, and machineAdjacency.js compares tile edges with
   // === — so an unrounded origin here silently stops the machine from ever
   // reading as adjacent to its input.
   getOriginIn(space) {
@@ -73,9 +73,9 @@ export class Dropzone extends Container {
   }
 }
 
-// How far the grabbed shape reaches past the tile's own box. A FactoryTile on
+// How far the grabbed shape reaches past the tile's own box. A MachineTile on
 // a card sets its hitArea to the card's full bounds (see
-// FactoryTile.attachCard), so this is exactly the shape under the cursor —
+// MachineTile.attachCard), so this is exactly the shape under the cursor —
 // and it goes back to zero once the card is shed. A tile with no hitArea of
 // its own is only ever as big as it looks.
 function grabOverhang(tile) {

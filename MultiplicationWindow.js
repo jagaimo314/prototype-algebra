@@ -3,7 +3,7 @@ import { MachinationsWindow } from './MachinationsWindow.js';
 import { UnitTile } from './UnitTile.js';
 import { tween } from './animate.js';
 
-// A MachinationsWindow that visualizes a "×" FactoryFunction: a claw grabs
+// A MachinationsWindow that visualizes a "×" MachineFunction: a claw grabs
 // the input tile, grays it out as a stamping template, then repeatedly lowers
 // it onto the belt to stamp out fresh copies until `number` have been made.
 export class MultiplicationWindow extends MachinationsWindow {
@@ -28,8 +28,8 @@ export class MultiplicationWindow extends MachinationsWindow {
   static CLOSE_WAIT_MS = 300;
   static CLEAR_MARGIN = 20;
 
-  constructor(stage, unitTile, factoryTile) {
-    super(stage, unitTile, factoryTile);
+  constructor(stage, unitTile, machineTile) {
+    super(stage, unitTile, machineTile);
 
     // Units travel through this layer; masked to the bubble's own shape so
     // they're clipped past the bubble's edge.
@@ -105,7 +105,7 @@ export class MultiplicationWindow extends MachinationsWindow {
     await tween(this.clawHead, { y: downY }, MultiplicationWindow.DESCEND_DURATION_MS);
     tile.setColor(GRAY_TINT);
 
-    // 3) Lift, then pull the gray tile to the center of the factory.
+    // 3) Lift, then pull the gray tile to the center of the machine.
     await tween(this.clawHead, { y: upY }, MultiplicationWindow.LIFT_DURATION_MS);
     await Promise.all([
       tween(this.clawHead, { x: centerX }, MultiplicationWindow.TRAVEL_DURATION_MS),
@@ -115,7 +115,7 @@ export class MultiplicationWindow extends MachinationsWindow {
     const stampX = centerX - UnitTile.SIZE / 2;
     const created = [];
 
-    for (let i = 0; i < this.factoryFunction.number; i++) {
+    for (let i = 0; i < this.machineFunction.number; i++) {
       // 4) Lower the gray tile back down onto the belt.
       await Promise.all([
         tween(this.clawHead, { y: downY }, MultiplicationWindow.LOWER_DURATION_MS),
@@ -145,7 +145,7 @@ export class MultiplicationWindow extends MachinationsWindow {
         tween(tile, { y: upY }, MultiplicationWindow.LIFT_DURATION_MS),
         tween(stamped, { x: stampX + i * UnitTile.SIZE }, MultiplicationWindow.SHIFT_DURATION_MS),
       ]);
-      // 8) loop continues until `created.length === factoryFunction.number`,
+      // 8) loop continues until `created.length === machineFunction.number`,
       // by which point the gauge is empty.
     }
 
@@ -159,10 +159,10 @@ export class MultiplicationWindow extends MachinationsWindow {
     // 10) hide the bubble now that the row is safely out of sight behind it.
     this.visible = false;
 
-    // 11) reappear hidden behind the factory tile, then slide out from
+    // 11) reappear hidden behind the machine tile, then slide out from
     // behind it to the right, into the final output row — same LIFO order.
     // The gray template tile is discarded along with the window.
-    await this._emergeFromFactory(created);
+    await this._emergeFromMachine(created);
 
     // 12) wait, then the caller closes the window.
     await new Promise((resolve) => setTimeout(resolve, MultiplicationWindow.CLOSE_WAIT_MS));
@@ -189,22 +189,22 @@ export class MultiplicationWindow extends MachinationsWindow {
     return Promise.all(exits);
   }
 
-  _emergeFromFactory(units) {
+  _emergeFromMachine(units) {
     const stage = this._stage;
-    const factoryTile = this.factoryTile;
-    // Bottom-aligned with the factory tile — a grid line, unlike centering
+    const machineTile = this.machineTile;
+    // Bottom-aligned with the machine tile — a grid line, unlike centering
     // within its height, which lands on a half-cell offset at these sizes.
-    const y = factoryTile.y + factoryTile.unitSize - UnitTile.SIZE;
-    const startX = factoryTile.x + factoryTile.unitSize;
+    const y = machineTile.y + machineTile.unitSize - UnitTile.SIZE;
+    const startX = machineTile.x + machineTile.unitSize;
     const lastIndex = units.length - 1;
 
     const exits = units.map((unit, i) => {
-      // Reparent directly behind the factory tile (lower z-index) so it's
+      // Reparent directly behind the machine tile (lower z-index) so it's
       // fully hidden — already invisible off past the bubble mask, and now
-      // tucked out of sight behind opaque factory art — until it slides out
-      // past the factory's right edge.
-      stage.addChildAt(unit, stage.getChildIndex(factoryTile));
-      unit.position.set(factoryTile.x, y);
+      // tucked out of sight behind opaque machine art — until it slides out
+      // past the machine's right edge.
+      stage.addChildAt(unit, stage.getChildIndex(machineTile));
+      unit.position.set(machineTile.x, y);
 
       const targetX = startX + i * UnitTile.SIZE;
       // Same LIFO order as _clearBubble.

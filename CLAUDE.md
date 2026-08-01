@@ -18,7 +18,7 @@ Three separate pages, each with its own script, sharing the same component modul
 | --- | --- | --- |
 | `index.html` | `main.js` | The game — a fixed-size board with one machine station, playing the levels in `puzzles.js`. |
 | `sandbox.html` | `sandbox.js` | Free play on a plain grid with a row of every tile type. Tiles snap anywhere; no goal, no station, no board framing. |
-| `animation-test.html` | `animation-test.js` | Two side-by-side factory rigs (`+3` and `×3`) with Reset buttons, for iterating on a machination animation without dragging tiles through the whole game. |
+| `animation-test.html` | `animation-test.js` | Two side-by-side machine rigs (`+3` and `×3`) with Reset buttons, for iterating on a machination animation without dragging tiles through the whole game. |
 
 The two harnesses have diverged from the game on purpose: `sandbox.js` is where mechanics get tried out loose, `main.js` is where the composed board lives. Wiring a new component into `sandbox.js` first is still the cheapest way to see it.
 
@@ -33,6 +33,12 @@ The board is a **drafting table** with a **drawing sheet** pinned to it. The dra
 ## Architecture
 
 A PixiJS (v8) prototype. There is no framework or state-management abstraction beyond Vite — each entry script wires everything together directly on the Pixi stage.
+
+### Naming: a machine is not a factory
+
+**One unit that performs one operation is a `Machine`.** A *factory* is what you get by composing several of them — it is the whole assembly, not a part of it. Everything the board currently places is a single machine, so nothing in the codebase is named `Factory` any more: `MachineTile`, `MachineFunction`, `machineAdjacency.js`, `applyMachine.js`, `MachineDrawing`, `MachineCard`.
+
+Reserve "factory" for when chaining lands (see the rough edges) and there is an actual composition to name. Reaching for it to mean "the thing in the station" is the mistake this naming exists to prevent.
 
 ### Theming
 
@@ -61,26 +67,26 @@ Two consequences worth knowing:
 - **`DraftingTable`** (`DraftingTable.js`) — the full-bleed wood surface. Grain is slanted translucent streaks from a seeded LCG, so the same table is drawn every run without needing a texture.
 - **`Sheet`** (`Sheet.js`) — the paper. **Owns its `Grid`** and exposes it as `.grid`; `getGridOrigin()` returns the grid's top-left in sheet coordinates. Draws a ruled border with zone ticks (no lettering) and a stepped edge falloff — a single translucent rect for the falloff leaves a visible hard seam.
 - **`Legend`** and **`Dropzone`** are children of the sheet, so they travel with it.
-- **`MachineCard`** (`MachineCard.js`) — the card a machine rests on. **Background only.** The `FactoryTile` is a stage sibling positioned on top via `card.getTilePosition(size)`, so dragging never crosses coordinate spaces mid-gesture.
+- **`MachineCard`** (`MachineCard.js`) — the card a machine rests on. **Background only.** The `MachineTile` is a stage sibling positioned on top via `card.getTilePosition(size)`, so dragging never crosses coordinate spaces mid-gesture.
 - **`Panel`** — a goal panel, on the table to the right of the sheet. **Not on the board any more** — see "Goal panel" below.
 
 ### The machine drawing
 
-**`MachineDrawing`** (`MachineDrawing.js`) is the factory, drawn in Pixi Graphics as line art: hopper, hatched body, legs and feet, inlet and outlet stubs with flanges, and a blank operator plate.
+**`MachineDrawing`** (`MachineDrawing.js`) is the machine, drawn in Pixi Graphics as line art: hopper, hatched body, legs and feet, inlet and outlet stubs with flanges, and a blank operator plate.
 
 - Everything is authored in a **128-unit box** (`MachineDrawing.NOMINAL`) and the container is scaled to whatever `size` the caller asks for, so proportions hold at any tile size.
 - Hatching is long 45° diagonals clipped by a mask, because Pixi has no hatch fill.
 - The **paper-coloured fills are load-bearing** — they are what conceals a carrier that has travelled inside the body. Don't make them transparent.
-- `MachineDrawing.plateCentre()` reports where the operator plate sits (offset right of centre, to clear the hatching). `FactoryTile.addFactoryFunction` uses it rather than assuming the tile's midpoint.
+- `MachineDrawing.plateCentre()` reports where the operator plate sits (offset right of centre, to clear the hatching). `MachineTile.addMachineFunction` uses it rather than assuming the tile's midpoint.
 
-**There are no runtime assets.** The pixel-art factory sprite is retired; nothing calls `Assets.load` any more. `assets/` and `public/assets/` still hold the old Aseprite sources and PNGs, but no code references them.
+**There are no runtime assets.** The pixel-art machine sprite is retired; nothing calls `Assets.load` any more. `assets/` and `public/assets/` still hold the old Aseprite sources and PNGs, but no code references them.
 
 ### Placement: the station gate
 
 There is exactly one legal position on the sheet:
 
 - **`Dropzone`** (`Dropzone.js`) draws an unoccupied station — a dashed outline of what fits, with port stubs where a machine's inlet and outlet will land. It is a *target*, never a parent: it only reports whether a dropped tile landed close enough.
-- `accepts(tile)` is true when the tile's top-left lands within `Dropzone.FORGIVENESS` (32px) of the station's own on both axes, **plus however far the grabbed shape overhangs the tile** — read off the tile's `hitArea`, which `FactoryTile.attachCard` sets to the card's full bounds. A machine still in the tray is a 128px drawing on a 168px card, so its reach works out to 52px; once the card is shed the overhang goes to zero on its own. Measuring only the drawing inside the card asked for a precision the board never advertised.
+- `accepts(tile)` is true when the tile's top-left lands within `Dropzone.FORGIVENESS` (32px) of the station's own on both axes, **plus however far the grabbed shape overhangs the tile** — read off the tile's `hitArea`, which `MachineTile.attachCard` sets to the card's full bounds. A machine still in the tray is a 128px drawing on a 168px card, so its reach works out to 52px; once the card is shed the overhang goes to zero on its own. Measuring only the drawing inside the card asked for a precision the board never advertised.
 - On `tiledragend`, `main.js` either snaps the machine exactly into the station and commits it, or tweens it back to its card. Accepted machines get `eventMode = 'none'` — dragging one back out mid-animation would strand the sequence.
 - The input `UnitTile` sits flush against the station's left edge, **centred on the port line**, which is exactly what `isAdjacentToLeft` tests for. So the moment a machine lands, the pair is already adjacent and the pipeline fires. The input is **not draggable**; the only thing the player places is a machine.
 
@@ -88,10 +94,10 @@ There is exactly one legal position on the sheet:
 
 ### The rounding trap
 
-`Dropzone.getOriginIn(space)` rounds its result. This is not cosmetic. `factoryAdjacency.js` compares tile edges with `===`:
+`Dropzone.getOriginIn(space)` rounds its result. This is not cosmetic. `machineAdjacency.js` compares tile edges with `===`:
 
 ```js
-const touchesLeftEdge = unitTile.x + unitTile.unitSize === factoryTile.x;
+const touchesLeftEdge = unitTile.x + unitTile.unitSize === machineTile.x;
 ```
 
 Once the stage is scaled, an unrounded `toGlobal`/`toLocal` round-trip comes back a hair off whole pixels, the equality fails, and the machine sits perfectly in the station while silently never reading as adjacent. **Any new placement target must produce integer coordinates**, or that comparison has to be loosened.
@@ -102,7 +108,7 @@ Once the stage is scaled, an unrounded `toGlobal`/`toLocal` round-trip comes bac
   - **`UnitTile`** — 32px, the carrier. Unlabelled; the `Legend` says what it's worth.
   - **`ValueTile`** — 32px, carrying an explicit numeric `value` as a text label. Only used in `sandbox.js` and `animation-test.js`.
   - **`VariableTile`** — a `ValueTile` whose `value` is a symbol (`'x'`) rather than a number, drawn hollow: paper fill, coloured outline. The symbol travels in `value` specifically so it survives `MultiplicationWindow`'s `new tile.constructor(stage, { color, value })`. Its `_paintVisual` puts the tile's colour in the *stroke*, so `setColor` still lands somewhere visible.
-  - **`FactoryTile`** — **128px** (`FactoryTile.SIZE`). Line art is illegible at 64 — the hopper and hatching vanish — and 128 is still a power of two. Its visual is a `contentLayer` (for a passing carrier) with a `MachineDrawing` on top.
+  - **`MachineTile`** — **128px** (`MachineTile.SIZE`). Line art is illegible at 64 — the hopper and hatching vanish — and 128 is still a power of two. Its visual is a `contentLayer` (for a passing carrier) with a `MachineDrawing` on top.
 
 `Tile`'s stroke colour is deliberately left at `0x2c3e50` rather than themed, because `Panel` builds its slots from `UnitTile`s and the panel is meant to stay pixel-identical. If you theme that stroke, the panel changes with it.
 
@@ -137,12 +143,12 @@ Three consequences that are easy to get wrong:
 Correspondingly, `AdditionWindow` extruding plain `UnitTile`s is correct for
 every input type: `+3` means three more units on the belt whatever arrived.
 
-### Factory application flow
+### Machine application flow
 
-1. **`factoryAdjacency.js`** (`checkFactoryAdjacency`) tests a tile against a set of `FactoryTile`s for exact flush contact with the **left edge** plus vertical overlap. On a match it waits 300ms, reparents the tile into the factory's `contentLayer` (preserving on-screen position), tweens it to the machine's centre over 2s, then calls `applyFactory`. Resolves to the produced tiles, or `null` if nothing was adjacent. The travel target is centred on **both** axes so the carrier runs along the machine's port line into the body, where the drawing's opaque fills hide it.
-2. **`applyFactory.js`** dispatches on `factoryFunction.operator` (`'+'` and `'×'`; anything else resolves `null`), positions the matching window above the factory, awaits `showMachinations()`, destroys the window, and returns the output tiles.
+1. **`machineAdjacency.js`** (`checkMachineAdjacency`) tests a tile against a set of `MachineTile`s for exact flush contact with the **left edge** plus vertical overlap. On a match it waits 300ms, reparents the tile into the machine's `contentLayer` (preserving on-screen position), tweens it to the machine's centre over 2s, then calls `applyMachine`. Resolves to the produced tiles, or `null` if nothing was adjacent. The travel target is centred on **both** axes so the carrier runs along the machine's port line into the body, where the drawing's opaque fills hide it.
+2. **`applyMachine.js`** dispatches on `machineFunction.operator` (`'+'` and `'×'`; anything else resolves `null`), positions the matching window above the machine, awaits `showMachinations()`, destroys the window, and returns the output tiles.
 3. **`MachinationsWindow`** (`MachinationsWindow.js`) is the base "thinking bubble": a 320×200 rounded rect drawn in the sheet's own paper stock, so it carries an ink outline to separate it from the sheet underneath. It **takes ownership of the actual input tile** (not a copy) and parks it on the belt. Its base `showMachinations()` only animates three dots — subclasses override it entirely.
-4. **`AdditionWindow`** and **`MultiplicationWindow`** both add a masked `beltLayer` and end with the same two-phase handoff: `_clearBubble` slides the row right until the mask hides it, then `_emergeFromFactory` reparents each unit onto the **stage behind the factory tile** and slides it out to the right. That handoff is what lets output survive the window being destroyed.
+4. **`AdditionWindow`** and **`MultiplicationWindow`** both add a masked `beltLayer` and end with the same two-phase handoff: `_clearBubble` slides the row right until the mask hides it, then `_emergeFromMachine` reparents each unit onto the **stage behind the machine tile** and slides it out to the right. That handoff is what lets output survive the window being destroyed.
    - `AdditionWindow` drops `number` units from an extruder, shifting the row right after each, then moves the original input in beside them. Output is `number + 1` tiles.
    - `MultiplicationWindow` grabs the input with a claw, grays it as a template, and stamps `number` copies via `new tile.constructor(...)` (so a `ValueTile` stamps `ValueTile`s). Output is `number` tiles. It drives its arm via `Ticker.shared`; that listener is removed at the end of the sequence.
 
@@ -154,7 +160,7 @@ Both order their exits **LIFO** (last created leads, original leaves last) via `
 
 `puzzle.js` turns one of those into the shape the board plays:
 
-- `parsePuzzle` → `{ operator, number, x, isUnknown, expected, options }`. `operator` is normalised to the `×` glyph `applyFactory.js` dispatches on. `expected` is what the produced row has to be **worth** — `null` when the input goes in as an unknown, because `[x, 1, 1]` is an expression and not a total.
+- `parsePuzzle` → `{ operator, number, x, isUnknown, expected, options }`. `operator` is normalised to the `×` glyph `applyMachine.js` dispatches on. `expected` is what the produced row has to be **worth** — `null` when the input goes in as an unknown, because `[x, 1, 1]` is an expression and not a total.
 - `rowValue(tiles)` adds the row up, since the row *is* the value (see "How value is represented"). A `UnitTile` carries no `value` and counts as one.
 - `isCorrect(spec, tiles, chosenOperator)` grades the row `rowValue` reads, so the whole pipeline has to be right and not just the choice of card. Unknown inputs have no total to compare, so those fall back to matching the operator.
 
@@ -180,23 +186,23 @@ A tab that is genuinely hidden (`document.hidden`) is worse than throttled — `
 
 ### Coordinate space conventions
 
-Positions are converted between local/global/other-container spaces via `toGlobal`/`toLocal` (see `snap.js`, `factoryAdjacency.js`, `Dropzone.getOriginIn`, `_emergeFromFactory`) rather than assuming a shared coordinate system. **Follow this pattern whenever moving a display object between containers** — reparenting without it makes the object visibly jump.
+Positions are converted between local/global/other-container spaces via `toGlobal`/`toLocal` (see `snap.js`, `machineAdjacency.js`, `Dropzone.getOriginIn`, `_emergeFromMachine`) rather than assuming a shared coordinate system. **Follow this pattern whenever moving a display object between containers** — reparenting without it makes the object visibly jump.
 
-## Adding a new factory operator
+## Adding a new machine operator
 
-1. Add a case to the switch in `applyFactory.js` plus its `applyFactoryX` helper (copy the shape of `applyFactoryAddition`).
+1. Add a case to the switch in `applyMachine.js` plus its `applyMachineX` helper (copy the shape of `applyMachineAddition`).
 2. Create a `MachinationsWindow` subclass overriding `showMachinations()`, reusing `tween` for motion.
-3. End with the `_clearBubble` → `visible = false` → `_emergeFromFactory` handoff so output tiles reach the stage before the window is destroyed, and **return the produced tiles** — callers rely on that array.
+3. End with the `_clearBubble` → `visible = false` → `_emergeFromMachine` handoff so output tiles reach the stage before the window is destroyed, and **return the produced tiles** — callers rely on that array.
 4. Add a rig to the `RIGS` array in `animation-test.js` to iterate on the animation in isolation.
 
-A new operator costs a string on the machine's plate, not an asset — every machine is the same `MachineDrawing` with a different `FactoryFunction`.
+A new operator costs a string on the machine's plate, not an asset — every machine is the same `MachineDrawing` with a different `MachineFunction`.
 
 ## Known rough edges
 
 Deliberate prototype-stage gaps, listed so they aren't mistaken for bugs to fix incidentally:
 
 - **Nothing on the board states the goal.** The level knows what `math` it wants; the player only finds out by running a machine and seeing the row go red. The goal panel used to stand in for this and no longer can (see above), so a wordless way to show the target is the open design problem.
-- **One machine, one station.** Chaining machines into an expression is the next design problem, not an oversight. It's also why `puzzles.js` is limited to a single operation even though `math` is a string that could carry more.
+- **One machine, one station.** Chaining machines into an expression is the next design problem, not an oversight. It's also why `puzzles.js` is limited to a single operation even though `math` is a string that could carry more — and it's the point at which "factory" becomes a word worth using again (see "Naming: a machine is not a factory").
 - **The machination windows' internals are still unthemed.** The extruder pipe, claw and arm are hardcoded greys and read as foreign against paper. The bubble and belt are themed; the mechanism inside is not.
 - **The sheet is mostly empty.** 29 × 14 cells with a single station on it.
 - `ValueTile`'s non-text ("visual") representation mode is a TODO, not implemented.

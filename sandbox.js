@@ -3,11 +3,11 @@ import { Grid } from './Grid.js';
 import { UnitTile } from './UnitTile.js';
 import { ValueTile } from './ValueTile.js';
 import { VariableTile } from './VariableTile.js';
-import { FactoryTile } from './FactoryTile.js';
-import { FactoryFunction } from './FactoryFunction.js';
+import { MachineTile } from './MachineTile.js';
+import { MachineFunction } from './MachineFunction.js';
 import { Legend } from './Legend.js';
 import { getSnapPosition } from './snap.js';
-import { checkFactoryAdjacency } from './factoryAdjacency.js';
+import { checkMachineAdjacency } from './machineAdjacency.js';
 import { theme } from './theme.js';
 
 const GRID_UNIT_SIZE = 32;
@@ -41,32 +41,32 @@ legend.x = grid.x + grid.getPixelWidth() - legend.width;
 legend.y = (GRID_TOP_MARGIN - legend.height) / 2;
 app.stage.addChild(legend);
 
-const factoryTiles = new Set();
+const machineTiles = new Set();
 const tileRowY = grid.y + grid.getPixelHeight() + GAP_BELOW_GRID;
 
-const factoryTile = new FactoryTile(app.stage);
-factoryTile.x = grid.x;
-factoryTile.y = tileRowY;
-factoryTile.on('tiledragend', handleTileDrop);
-factoryTiles.add(factoryTile);
-app.stage.addChild(factoryTile);
+const machineTile = new MachineTile(app.stage);
+machineTile.x = grid.x;
+machineTile.y = tileRowY;
+machineTile.on('tiledragend', handleTileDrop);
+machineTiles.add(machineTile);
+app.stage.addChild(machineTile);
 
-factoryTile.addFactoryFunction(new FactoryFunction({ operator: '+', number: 3 }));
+machineTile.addMachineFunction(new MachineFunction({ operator: '+', number: 3 }));
 
 const unitTile = new UnitTile(app.stage);
-unitTile.x = factoryTile.x + factoryTile.unitSize + TILE_GAP;
+unitTile.x = machineTile.x + machineTile.unitSize + TILE_GAP;
 unitTile.y = tileRowY;
 unitTile.on('tiledragend', handleUnitTileDrop);
 app.stage.addChild(unitTile);
 
-const multiplyTile = new FactoryTile(app.stage);
+const multiplyTile = new MachineTile(app.stage);
 multiplyTile.x = unitTile.x + unitTile.unitSize + TILE_GAP;
 multiplyTile.y = tileRowY;
 multiplyTile.on('tiledragend', handleTileDrop);
-factoryTiles.add(multiplyTile);
+machineTiles.add(multiplyTile);
 app.stage.addChild(multiplyTile);
 
-multiplyTile.addFactoryFunction(new FactoryFunction({ operator: '×', number: 3 }));
+multiplyTile.addMachineFunction(new MachineFunction({ operator: '×', number: 3 }));
 
 const valueTile = new ValueTile(app.stage, { value: 5 });
 valueTile.x = multiplyTile.x + multiplyTile.unitSize + TILE_GAP;
@@ -87,5 +87,5 @@ function handleTileDrop(tile) {
 
 function handleUnitTileDrop(tile) {
   handleTileDrop(tile);
-  checkFactoryAdjacency(tile, factoryTiles);
+  checkMachineAdjacency(tile, machineTiles);
 }

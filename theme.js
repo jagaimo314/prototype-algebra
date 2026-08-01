@@ -21,7 +21,7 @@ export const SCHEMATIC = {
   gridMajorAlpha: 0.09,
   frameAlpha: 0.55,
 
-  // the value moving through the factory, and the glyph drawn on it
+  // the value moving through a machine, and the glyph drawn on it
   carrier: 0x1a1a1a,
   carrierLabel: 0xf4f1e8,
 

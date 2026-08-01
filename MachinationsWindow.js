@@ -2,8 +2,8 @@ import { Container, Graphics } from 'pixi.js';
 import { theme } from './theme.js';
 import { Magazine } from './Magazine.js';
 
-// A paper "bubble" that pops up over a FactoryTile to show that its
-// FactoryFunction is operating on an input UnitTile. It's drawn in the sheet's
+// A paper "bubble" that pops up over a MachineTile to show that its
+// MachineFunction is operating on an input UnitTile. It's drawn in the sheet's
 // own stock, so it needs an outline to separate it from the sheet underneath.
 export class MachinationsWindow extends Container {
   static WIDTH = 320;
@@ -28,11 +28,11 @@ export class MachinationsWindow extends Container {
   // Its floor clears the belt, so units crossing to the exit never run over it.
   static MAGAZINE = { right: 22, floor: 148, width: 26, pitch: 12 };
 
-  constructor(stage, unitTile, factoryTile = null) {
+  constructor(stage, unitTile, machineTile = null) {
     super();
     this._stage = stage;
-    this.factoryTile = factoryTile;
-    this.factoryFunction = factoryTile ? factoryTile.factoryFunction : null;
+    this.machineTile = machineTile;
+    this.machineFunction = machineTile ? machineTile.machineFunction : null;
 
     const { WIDTH, HEIGHT, CORNER_RADIUS, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS, BUBBLE_COLOR, CONVEYOR_BELT_COLOR } =
       MachinationsWindow;
@@ -51,7 +51,7 @@ export class MachinationsWindow extends Container {
     this.conveyorBeltY = beltY;
 
     // Take ownership of the actual input tile (not a copy) so it's the one
-    // that travels through the belt/extruder sequence and exits the factory;
+    // that travels through the belt/extruder sequence and exits the machine;
     // disabled here since it's no longer draggable mid-animation.
     unitTile.eventMode = 'none';
     unitTile.x = (WIDTH - unitTile.unitSize) / 2;
@@ -59,14 +59,14 @@ export class MachinationsWindow extends Container {
     this.addChild(unitTile);
     this.tileOnBelt = unitTile;
 
-    this.magazine = this.factoryFunction ? this._buildMagazine() : null;
+    this.magazine = this.machineFunction ? this._buildMagazine() : null;
   }
 
   _buildMagazine() {
     const { right, floor, width, pitch } = MachinationsWindow.MAGAZINE;
 
     const magazine = new Magazine({
-      capacity: this.factoryFunction.number,
+      capacity: this.machineFunction.number,
       pitch,
       width,
       strokeWidth: MachinationsWindow.BUBBLE_BORDER_WIDTH,

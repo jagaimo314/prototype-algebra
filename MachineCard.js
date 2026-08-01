@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { theme } from './theme.js';
 
 // The card stock a machine rests on while it's still in the tray. Only the
-// background — the FactoryTile itself stays a sibling on the stage so dragging
+// background — the MachineTile itself stays a sibling on the stage so dragging
 // it doesn't have to cross coordinate spaces mid-gesture.
 export class MachineCard extends Container {
   static WIDTH = 168;

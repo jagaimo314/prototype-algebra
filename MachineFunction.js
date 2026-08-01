@@ -1,7 +1,7 @@
 import { Container, Text } from 'pixi.js';
 import { theme } from './theme.js';
 
-export class FactoryFunction extends Container {
+export class MachineFunction extends Container {
   static FONT_SIZE = 19;
   // A two-digit number is three glyphs wide, which overhangs the operator
   // plate at the full size. Machines can be loaded to ten, so this is a size
@@ -21,9 +21,9 @@ export class FactoryFunction extends Container {
       style: {
         fontFamily: 'Arial',
         fontSize:
-          label.length >= FactoryFunction.COMPACT_FROM_LENGTH
-            ? FactoryFunction.COMPACT_FONT_SIZE
-            : FactoryFunction.FONT_SIZE,
+          label.length >= MachineFunction.COMPACT_FROM_LENGTH
+            ? MachineFunction.COMPACT_FONT_SIZE
+            : MachineFunction.FONT_SIZE,
         fontWeight: 'bold',
         fill: theme.line,
       },

@@ -4,7 +4,7 @@ import { MachineDrawing } from './MachineDrawing.js';
 import { Magazine } from './Magazine.js';
 import { tween } from './animate.js';
 
-export class FactoryTile extends Tile {
+export class MachineTile extends Tile {
   // Line art needs room — a hopper, legs and body hatching are illegible at 64.
   // Still a power of two, so Tile's constructor check is satisfied.
   static SIZE = 128;
@@ -17,8 +17,8 @@ export class FactoryTile extends Tile {
   static SHED_DURATION_MS = 180;
 
   constructor(stage) {
-    super(stage, { unitSize: FactoryTile.SIZE });
-    this.factoryFunction = null;
+    super(stage, { unitSize: MachineTile.SIZE });
+    this.machineFunction = null;
     this.magazine = null;
     this.card = null;
   }
@@ -38,25 +38,25 @@ export class FactoryTile extends Tile {
     return layers;
   }
 
-  addFactoryFunction(factoryFunction) {
-    const charges = factoryFunction.number;
+  addMachineFunction(machineFunction) {
+    const charges = machineFunction.number;
 
-    if (!Number.isInteger(charges) || charges < 1 || charges > FactoryTile.MAX_CHARGES) {
+    if (!Number.isInteger(charges) || charges < 1 || charges > MachineTile.MAX_CHARGES) {
       throw new Error(
-        `FactoryTile can only draw 1 to ${FactoryTile.MAX_CHARGES} charges, got ${charges}`,
+        `MachineTile can only draw 1 to ${MachineTile.MAX_CHARGES} charges, got ${charges}`,
       );
     }
 
-    this.factoryFunction = factoryFunction;
+    this.machineFunction = machineFunction;
 
     const ratio = this.unitSize / MachineDrawing.NOMINAL;
 
     // Sit the glyph on the machine's operator plate rather than at the tile's
     // centre — the plate is offset to clear the hatching on the body's left.
     const centre = MachineDrawing.plateCentre();
-    factoryFunction.x = centre.x * ratio;
-    factoryFunction.y = centre.y * ratio;
-    this.addChild(factoryFunction);
+    machineFunction.x = centre.x * ratio;
+    machineFunction.y = centre.y * ratio;
+    this.addChild(machineFunction);
 
     // The machine's number is also how many times it can fire, so the magazine
     // is loaded to it: one slug per charge, standing on the body's flank.
@@ -73,8 +73,8 @@ export class FactoryTile extends Tile {
     this.addChild(this.magazine);
   }
 
-  // A run spends everything the machine was loaded with, so once applyFactory
-  // has finished the tube stands empty — see applyFactory.js.
+  // A run spends everything the machine was loaded with, so once applyMachine
+  // has finished the tube stands empty — see applyMachine.js.
   emptyMagazine() {
     if (this.magazine) this.magazine.setCharges(0);
   }
@@ -109,7 +109,7 @@ export class FactoryTile extends Tile {
     // Back to the machine's own footprint now that there's no card around it.
     this.hitArea = new Rectangle(0, 0, this.unitSize, this.unitSize);
 
-    return tween(card, { alpha: 0 }, FactoryTile.SHED_DURATION_MS).then(() => {
+    return tween(card, { alpha: 0 }, MachineTile.SHED_DURATION_MS).then(() => {
       this.removeChild(card);
       card.destroy({ children: true });
     });

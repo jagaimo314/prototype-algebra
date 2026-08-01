@@ -1,12 +1,12 @@
 import { Application, Container } from 'pixi.js';
-import { FactoryTile } from './FactoryTile.js';
-import { FactoryFunction } from './FactoryFunction.js';
+import { MachineTile } from './MachineTile.js';
+import { MachineFunction } from './MachineFunction.js';
 import { ValueTile } from './ValueTile.js';
 import { VariableTile } from './VariableTile.js';
-import { checkFactoryAdjacency } from './factoryAdjacency.js';
+import { checkMachineAdjacency } from './machineAdjacency.js';
 import { theme } from './theme.js';
 
-// A standalone harness for debugging a single factory's popup animation in
+// A standalone harness for debugging a single machine's popup animation in
 // isolation, without dragging tiles through the full game. Each rig gets its
 // own Container so "Reset" can destroy everything the animation spawned
 // (window, dropped/stamped tiles, output row) in one shot and replay it.
@@ -54,17 +54,17 @@ function spawnRig({ operator, number, x, y, createInput }) {
   container.y = y;
   app.stage.addChild(container);
 
-  const factoryTile = new FactoryTile(app.stage);
-  container.addChild(factoryTile);
-  factoryTile.addFactoryFunction(new FactoryFunction({ operator, number }));
+  const machineTile = new MachineTile(app.stage);
+  container.addChild(machineTile);
+  machineTile.addMachineFunction(new MachineFunction({ operator, number }));
 
   const inputTile = createInput(app.stage);
   inputTile.x = -inputTile.unitSize;
   // Centre on the machine's port line, the way main.js places the input.
-  inputTile.y = Math.round((factoryTile.unitSize - inputTile.unitSize) / 2);
+  inputTile.y = Math.round((machineTile.unitSize - inputTile.unitSize) / 2);
   container.addChild(inputTile);
 
-  return { container, factoryTile, inputTile };
+  return { container, machineTile, inputTile };
 }
 
 function resetRig(config) {
@@ -73,7 +73,7 @@ function resetRig(config) {
 
   const rig = spawnRig(config);
   rigsByButtonId.set(config.buttonId, rig);
-  checkFactoryAdjacency(rig.inputTile, new Set([rig.factoryTile]));
+  checkMachineAdjacency(rig.inputTile, new Set([rig.machineTile]));
 }
 
 const rigsByButtonId = new Map();

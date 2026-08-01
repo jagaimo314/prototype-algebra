@@ -35,8 +35,8 @@ export class MachineDrawing extends Container {
     this._draw();
   }
 
-  // Where the operator plate's centre sits, in NOMINAL units — FactoryTile
-  // uses this to place the FactoryFunction on the plate rather than guessing.
+  // Where the operator plate's centre sits, in NOMINAL units — MachineTile
+  // uses this to place the MachineFunction on the plate rather than guessing.
   static plateCentre() {
     const { PLATE } = MachineDrawing;
     return { x: PLATE.x + PLATE.width / 2, y: PLATE.y + PLATE.height / 2 };
@@ -87,7 +87,7 @@ export class MachineDrawing extends Container {
       .stroke({ width: OUTLINE_WIDTH, color: ink, join: 'round' });
     this.addChild(bodyOutline);
 
-    // --- operator plate, left blank for the FactoryFunction to sit on ---
+    // --- operator plate, left blank for the MachineFunction to sit on ---
     const plate = new Graphics().roundRect(PLATE.x, PLATE.y, PLATE.width, PLATE.height, 2).fill(paper);
     plate
       .roundRect(PLATE.x, PLATE.y, PLATE.width, PLATE.height, 2)

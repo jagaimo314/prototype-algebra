@@ -2,7 +2,7 @@
 // and grades a finished run against them.
 
 // One operation applied to x: "x*3", "x + 2". `*` is accepted as an alias for
-// the `×` glyph the machines are labelled and dispatched with (applyFactory.js
+// the `×` glyph the machines are labelled and dispatched with (applyMachine.js
 // switches on it), so a level can be typed with an ASCII star.
 const SINGLE_OPERATION = /^x\s*([+*×])\s*(\d+)$/;
 

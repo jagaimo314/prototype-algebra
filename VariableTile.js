@@ -1,7 +1,7 @@
 import { ValueTile } from './ValueTile.js';
 import { theme } from './theme.js';
 
-// A tile holding an unknown rather than a number. It travels the factory
+// A tile holding an unknown rather than a number. It travels the machine
 // exactly like a ValueTile and needs no special handling in the machines: a
 // value is a collection of tiles, so `+3` leaves it as [x, 1, 1, 1] and `×3`
 // stamps it into [x, x, x]. Both are already correct.

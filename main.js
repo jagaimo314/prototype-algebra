@@ -5,10 +5,10 @@ import { Dropzone } from './Dropzone.js';
 import { MachineCard } from './MachineCard.js';
 import { ValueTile } from './ValueTile.js';
 import { VariableTile } from './VariableTile.js';
-import { FactoryTile } from './FactoryTile.js';
-import { FactoryFunction } from './FactoryFunction.js';
+import { MachineTile } from './MachineTile.js';
+import { MachineFunction } from './MachineFunction.js';
 import { Legend } from './Legend.js';
-import { checkFactoryAdjacency } from './factoryAdjacency.js';
+import { checkMachineAdjacency } from './machineAdjacency.js';
 import { tween } from './animate.js';
 import { theme } from './theme.js';
 import { PUZZLES } from './puzzles.js';
@@ -61,7 +61,7 @@ legend.x = SHEET.margin;
 legend.y = Math.round((SHEET.topMargin - legend.height) / 2);
 sheet.addChild(legend);
 
-const dropzone = new Dropzone({ size: FactoryTile.SIZE });
+const dropzone = new Dropzone({ size: MachineTile.SIZE });
 const gridOrigin = sheet.getGridOrigin();
 dropzone.position.set(
   gridOrigin.x + DROPZONE_CELL.col * GRID_UNIT_SIZE,
@@ -102,7 +102,7 @@ function startLevel() {
 //
 // It sits flush against the station's left edge, centred on the port line a
 // machine's inlet will occupy — which is exactly the contact
-// checkFactoryAdjacency tests for, so the moment a machine lands the pair is
+// checkMachineAdjacency tests for, so the moment a machine lands the pair is
 // already adjacent. It isn't draggable: the only thing the player places is a
 // machine.
 function addInput(spec) {
@@ -112,7 +112,7 @@ function addInput(spec) {
 
   inputTile.eventMode = 'none';
   inputTile.x = dropOrigin.x - inputTile.unitSize;
-  inputTile.y = dropOrigin.y + Math.round((FactoryTile.SIZE - inputTile.unitSize) / 2);
+  inputTile.y = dropOrigin.y + Math.round((MachineTile.SIZE - inputTile.unitSize) / 2);
   app.stage.addChild(inputTile);
 
   level.inputTile = inputTile;
@@ -131,29 +131,29 @@ function addMachineCards(spec) {
   let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
 
   for (const machine of machines) {
-    const factoryTile = new FactoryTile(app.stage);
+    const machineTile = new MachineTile(app.stage);
 
     // The card hangs off the tile rather than sitting under it on the stage, so
     // dragging a machine picks the whole card up with it.
     const card = new MachineCard({ width: CARD.width, height: CARD.height });
-    factoryTile.attachCard(card);
+    machineTile.attachCard(card);
 
-    const inset = card.inset(factoryTile.unitSize);
+    const inset = card.inset(machineTile.unitSize);
     const home = { x: cardX + inset.x, y: CARD.y + inset.y };
-    factoryTile.position.set(home.x, home.y);
-    factoryTile.on('tiledragend', handleFactoryDrop);
-    app.stage.addChild(factoryTile);
-    factoryTile.addFactoryFunction(new FactoryFunction(machine));
+    machineTile.position.set(home.x, home.y);
+    machineTile.on('tiledragend', handleMachineDrop);
+    app.stage.addChild(machineTile);
+    machineTile.addMachineFunction(new MachineFunction(machine));
 
-    level.machineTiles.push(factoryTile);
-    level.homePositions.set(factoryTile, home);
+    level.machineTiles.push(machineTile);
+    level.homePositions.set(machineTile, home);
     cardX += CARD.width + CARD.gap;
   }
 }
 
-function handleFactoryDrop(factoryTile) {
-  if (level.started || !dropzone.accepts(factoryTile)) {
-    returnToCard(factoryTile);
+function handleMachineDrop(machineTile) {
+  if (level.started || !dropzone.accepts(machineTile)) {
+    returnToCard(machineTile);
     return;
   }
 
@@ -162,24 +162,24 @@ function handleFactoryDrop(factoryTile) {
   // Snap to the station exactly rather than wherever inside the forgiveness
   // margin it landed, so adjacency with the input is exact.
   const origin = dropzone.getOriginIn(app.stage);
-  factoryTile.position.set(origin.x, origin.y);
+  machineTile.position.set(origin.x, origin.y);
 
   // Committed — the answer is the machine the player chose, and dragging
   // either card mid-animation would strand the sequence.
   for (const tile of level.machineTiles) tile.eventMode = 'none';
 
   // On the sheet it's a machine, not a card, so the backing goes away.
-  factoryTile.shedCard();
+  machineTile.shedCard();
 
-  checkFactoryAdjacency(level.inputTile, new Set([factoryTile])).then((producedTiles) => {
+  checkMachineAdjacency(level.inputTile, new Set([machineTile])).then((producedTiles) => {
     level.output = producedTiles;
-    finishLevel(factoryTile.factoryFunction.operator, producedTiles);
+    finishLevel(machineTile.machineFunction.operator, producedTiles);
   });
 }
 
-function returnToCard(factoryTile) {
-  const home = level.homePositions.get(factoryTile);
-  tween(factoryTile, { x: home.x, y: home.y }, RETURN_DURATION_MS);
+function returnToCard(machineTile) {
+  const home = level.homePositions.get(machineTile);
+  tween(machineTile, { x: home.x, y: home.y }, RETURN_DURATION_MS);
 }
 
 // The board says nothing, so the finished row says it: washed green it moves
@@ -204,7 +204,7 @@ function finishLevel(chosenOperator, producedTiles) {
 function clearLevel() {
   for (const tile of level.output ?? []) discard(tile);
   discard(level.inputTile);
-  for (const factoryTile of level.machineTiles) discard(factoryTile);
+  for (const machineTile of level.machineTiles) discard(machineTile);
   level = null;
 }
 
@@ -238,3 +238,5 @@ function fitStage() {
 
 fitStage();
 app.renderer.on('resize', fitStage);
+
+globalThis.__PROBE__ = { app, get level() { return level; }, get levelIndex() { return levelIndex; } };
