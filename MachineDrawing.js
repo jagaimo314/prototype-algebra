@@ -14,6 +14,10 @@ export class MachineDrawing extends Container {
 
   // Authored geometry, all in NOMINAL units.
   static PORT_Y = 64; // the line a carrier travels along
+  static INLET = { x: 4, y: 56, width: 24, height: 16 };
+  static OUTLET = { x: 100, y: 56, width: 24, height: 16 };
+  static FLANGE_INSET = 2; // how far the flange sits back from the open end
+  static FLANGE_OVERHANG = 4; // how far it stands proud of the stub
   static BODY = { x: 28, y: 28, width: 72, height: 64 };
   static PLATE = { x: 44, y: 44, width: 37, height: 28 };
   static HATCH_WIDTH = 15;
@@ -42,24 +46,41 @@ export class MachineDrawing extends Container {
     return { x: PLATE.x + PLATE.width / 2, y: PLATE.y + PLATE.height / 2 };
   }
 
+  // The outlet's open end, in NOMINAL units: the one place output can leave
+  // the machine. MachinationsWindow clips its exit lane to this line so a
+  // unit can't appear anywhere else along the machine's edge.
+  static outletMouth() {
+    const { OUTLET } = MachineDrawing;
+    return OUTLET.x + OUTLET.width;
+  }
+
   _draw() {
     const { BODY, PLATE, OUTLINE_WIDTH, DETAIL_WIDTH } = MachineDrawing;
     const paper = theme.sheet;
     const ink = theme.line;
 
     // --- inlet and outlet stubs, with a flange at each open end ---
+    const { INLET, OUTLET, FLANGE_INSET, FLANGE_OVERHANG } = MachineDrawing;
     const stubs = new Graphics()
-      .rect(4, 56, 24, 16)
-      .rect(100, 56, 24, 16)
+      .rect(INLET.x, INLET.y, INLET.width, INLET.height)
+      .rect(OUTLET.x, OUTLET.y, OUTLET.width, OUTLET.height)
       .fill(paper);
     stubs
-      .rect(4, 56, 24, 16)
-      .rect(100, 56, 24, 16)
-      .moveTo(6, 52)
-      .lineTo(6, 76)
-      .moveTo(122, 52)
-      .lineTo(122, 76)
-      .stroke({ width: DETAIL_WIDTH, color: ink });
+      .rect(INLET.x, INLET.y, INLET.width, INLET.height)
+      .rect(OUTLET.x, OUTLET.y, OUTLET.width, OUTLET.height);
+
+    // Each flange stands at the stub's open end — the inlet's on its left,
+    // the outlet's on its right — overhanging the pipe top and bottom.
+    for (const [stub, edge] of [
+      [INLET, INLET.x + FLANGE_INSET],
+      [OUTLET, OUTLET.x + OUTLET.width - FLANGE_INSET],
+    ]) {
+      stubs
+        .moveTo(edge, stub.y - FLANGE_OVERHANG)
+        .lineTo(edge, stub.y + stub.height + FLANGE_OVERHANG);
+    }
+
+    stubs.stroke({ width: DETAIL_WIDTH, color: ink });
     this.addChild(stubs);
 
     // --- legs and feet ---

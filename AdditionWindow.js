@@ -165,34 +165,4 @@ export class AdditionWindow extends MachinationsWindow {
     return Promise.all(exits);
   }
 
-  _emergeFromMachine(units) {
-    const stage = this._stage;
-    const machineTile = this.machineTile;
-    // Bottom-aligned with the machine tile — a grid line, unlike centering
-    // within its height, which lands on a half-cell offset at these sizes.
-    const y = machineTile.y + machineTile.unitSize - UnitTile.SIZE;
-    const startX = machineTile.x + machineTile.unitSize;
-    const lastIndex = units.length - 1;
-
-    const exits = units.map((unit, i) => {
-      // Reparent directly behind the machine tile (lower z-index) so it's
-      // fully hidden — already invisible off past the bubble mask, and now
-      // tucked out of sight behind opaque machine art — until it slides out
-      // past the machine's right edge.
-      stage.addChildAt(unit, stage.getChildIndex(machineTile));
-      unit.position.set(machineTile.x, y);
-
-      const targetX = startX + i * UnitTile.SIZE;
-      // Same LIFO order as _clearBubble.
-      const delay = (lastIndex - i) * AdditionWindow.EXIT_STAGGER_MS;
-
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          tween(unit, { x: targetX, y }, AdditionWindow.EXIT_DURATION_MS).then(resolve);
-        }, delay);
-      });
-    });
-
-    return Promise.all(exits);
-  }
 }

@@ -1,6 +1,8 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from './theme.js';
 import { Magazine } from './Magazine.js';
+import { MachineDrawing } from './MachineDrawing.js';
+import { tween } from './animate.js';
 
 // A paper "bubble" that pops up over a MachineTile to show that its
 // MachineFunction is operating on an input UnitTile. It's drawn in the sheet's
@@ -27,6 +29,12 @@ export class MachinationsWindow extends Container {
   // the charge being spent is visible while the work that spends it happens.
   // Its floor clears the belt, so units crossing to the exit never run over it.
   static MAGAZINE = { right: 22, floor: 148, width: 26, pitch: 12 };
+
+  // Defaults for the exit sequence; subclasses override the first two to tune
+  // their own pacing, and `this.constructor` is what _emergeFromMachine reads.
+  static EXIT_DURATION_MS = 400;
+  static EXIT_STAGGER_MS = 150;
+  static EXIT_LANE_MARGIN = 8;
 
   constructor(stage, unitTile, machineTile = null) {
     super();
@@ -84,6 +92,85 @@ export class MachinationsWindow extends Container {
   // empties in step with the work rather than all at once at the end.
   spendCharge() {
     if (this.magazine) this.magazine.spend();
+  }
+
+  // Delivers the finished row out of the machine and into its output row.
+  //
+  // The units arrive here already off the bubble's right edge (see each
+  // subclass's _clearBubble) and invisible. They ride out along the machine's
+  // **port line** — the same line the carrier travelled in on — through a lane
+  // clipped to the outlet's open end, so the only place a unit can appear is
+  // the mouth of the pipe.
+  //
+  // The mask is what makes that true. Parking a unit behind the machine tile
+  // and trusting the art to cover it doesn't work: the drawing is line work on
+  // a mostly empty 128 box, so a unit "hidden behind" it shows through the gaps
+  // around the body — most visibly at the machine's lower left.
+  _emergeFromMachine(units) {
+    const machineTile = this.machineTile;
+    const board = machineTile.parent;
+    const ratio = machineTile.unitSize / MachineDrawing.NOMINAL;
+
+    const portY = machineTile.y + Math.round(MachineDrawing.PORT_Y * ratio);
+    const mouthX = machineTile.x + Math.round(MachineDrawing.outletMouth() * ratio);
+
+    // Resting positions, laid end to end from the machine's right edge. Each
+    // unit contributes its own width rather than a shared constant, so a row
+    // of mixed tile sizes still packs flush.
+    const targets = [];
+    let rowEnd = machineTile.x + machineTile.unitSize;
+    for (const unit of units) {
+      targets.push(rowEnd);
+      rowEnd += unit.unitSize;
+    }
+
+    const tallest = Math.max(...units.map((unit) => unit.unitSize));
+
+    const lane = new Container();
+    const laneMask = new Graphics()
+      .rect(
+        mouthX,
+        portY - tallest,
+        rowEnd - mouthX + MachinationsWindow.EXIT_LANE_MARGIN,
+        tallest * 2,
+      )
+      .fill(0xffffff);
+    lane.addChild(laneMask);
+    lane.mask = laneMask;
+    board.addChildAt(lane, board.getChildIndex(machineTile));
+
+    const lastIndex = units.length - 1;
+
+    const exits = units.map((unit, i) => {
+      lane.addChild(unit);
+      // Parked just inside the pipe, so the slide out is a short push through
+      // the outlet rather than a march across the whole machine.
+      unit.position.set(mouthX - unit.unitSize, portY - unit.unitSize / 2);
+
+      // Same LIFO order as _clearBubble: the last one made leads.
+      const delay = (lastIndex - i) * this.constructor.EXIT_STAGGER_MS;
+
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          tween(unit, { x: targets[i] }, this.constructor.EXIT_DURATION_MS).then(resolve);
+        }, delay);
+      });
+    });
+
+    return Promise.all(exits).then(() => {
+      // Hand the row back to the board before the lane goes: the caller tweens
+      // these on to the goal panel next, and anything still inside the lane
+      // would be clipped the moment it left the mask.
+      const laneIndex = board.getChildIndex(lane);
+      for (const unit of units) {
+        const { x, y } = unit;
+        board.addChildAt(unit, laneIndex);
+        unit.position.set(x, y);
+      }
+
+      board.removeChild(lane);
+      lane.destroy({ children: true });
+    });
   }
 
   // Shows a row of dots centered in the bubble; resolves once they've
