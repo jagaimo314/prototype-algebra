@@ -8,8 +8,9 @@ import { theme } from './theme.js';
 // It is a target, never a parent — it just reports whether a dropped tile
 // landed close enough to count.
 export class Dropzone extends Container {
-  // How far a tile's top-left corner may miss the station and still count.
-  static FORGIVENESS = 16;
+  // How far a tile's top-left corner may miss the station and still count,
+  // before the grabbed shape's own overhang is added on top (see `accepts`).
+  static FORGIVENESS = 32;
 
   static FILL_ALPHA = 0.05;
   static BORDER_ALPHA = 0.62;
@@ -58,13 +59,29 @@ export class Dropzone extends Container {
   }
 
   // A tile counts as dropped here when its top-left corner lands within
-  // FORGIVENESS pixels of the station's own on both axes.
+  // FORGIVENESS pixels of the station's own on both axes — plus however far
+  // the shape the player is actually holding overhangs the tile itself.
+  //
+  // That last part is the difference between a fair target and a fussy one. A
+  // machine in the tray is a 128px drawing on a 168px card, and the card is
+  // what the hand sees and aims; measuring only the drawing inside it asks for
+  // a precision the board never advertised.
   accepts(tile) {
     const origin = this.getOriginIn(tile.parent);
-    return (
-      Math.abs(tile.x - origin.x) <= Dropzone.FORGIVENESS && Math.abs(tile.y - origin.y) <= Dropzone.FORGIVENESS
-    );
+    const reach = Dropzone.FORGIVENESS + grabOverhang(tile);
+    return Math.abs(tile.x - origin.x) <= reach && Math.abs(tile.y - origin.y) <= reach;
   }
+}
+
+// How far the grabbed shape reaches past the tile's own box. A FactoryTile on
+// a card sets its hitArea to the card's full bounds (see
+// FactoryTile.attachCard), so this is exactly the shape under the cursor —
+// and it goes back to zero once the card is shed. A tile with no hitArea of
+// its own is only ever as big as it looks.
+function grabOverhang(tile) {
+  const area = tile.hitArea;
+  if (!area) return 0;
+  return Math.max(-area.x, -area.y, 0);
 }
 
 // Pixi has no dashed stroke, so the border is built as a run of short segments

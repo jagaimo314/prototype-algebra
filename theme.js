@@ -28,6 +28,11 @@ export const SCHEMATIC = {
   // the card a machine sits on while it's still in the tray
   stock: 0xf4f1e8,
   stockEdge: 0xe0dbc9,
+
+  // the verdict a finished run is washed in before the level advances or
+  // resets — the only feedback the board gives, so it has to read at a glance
+  correct: 0x2f7d4f,
+  incorrect: 0xb03a2e,
 };
 
 export const BLUEPRINT = {
@@ -52,6 +57,9 @@ export const BLUEPRINT = {
 
   stock: 0xe6dbc2,
   stockEdge: 0xc9b995,
+
+  correct: 0x7fd6a0,
+  incorrect: 0xf08a7d,
 };
 
 // The active palette. Swap this to BLUEPRINT to render the whole board on

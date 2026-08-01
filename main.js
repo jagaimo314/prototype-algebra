@@ -3,14 +3,16 @@ import { Sheet } from './Sheet.js';
 import { DraftingTable } from './DraftingTable.js';
 import { Dropzone } from './Dropzone.js';
 import { MachineCard } from './MachineCard.js';
-import { UnitTile } from './UnitTile.js';
+import { ValueTile } from './ValueTile.js';
+import { VariableTile } from './VariableTile.js';
 import { FactoryTile } from './FactoryTile.js';
 import { FactoryFunction } from './FactoryFunction.js';
 import { Legend } from './Legend.js';
-import { Panel } from './Panel.js';
 import { checkFactoryAdjacency } from './factoryAdjacency.js';
 import { tween } from './animate.js';
 import { theme } from './theme.js';
+import { PUZZLES } from './puzzles.js';
+import { parsePuzzle, isCorrect } from './puzzle.js';
 import {
   BOARD,
   GRID_UNIT_SIZE,
@@ -18,22 +20,13 @@ import {
   SHEET,
   DROPZONE_CELL,
   CARD,
-  PANEL_GAP,
 } from './layout.js';
 
-// A single input unit (value 1) through "+3" makes 4 total; through "×3" it
-// only makes 3 — so this goal is solvable with the addition machine, not
-// the multiplication one.
-const GOAL_COUNT = 4;
-
 const RETURN_DURATION_MS = 260;
-const PANEL_MOVE_DURATION_MS = 400;
-const PANEL_MOVE_STAGGER_MS = 150;
 
-const MACHINES = [
-  { operator: '+', number: 3 },
-  { operator: '×', number: 3 },
-];
+// How long the finished row stands in its verdict colour before the board
+// moves on. The colour is the whole message, so it has to outlast a blink.
+const VERDICT_HOLD_MS = 1400;
 
 const app = new Application();
 await app.init({ background: theme.backdrop, resizeTo: window });
@@ -41,7 +34,11 @@ document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
 
-// ---------------------------------------------------------------- the board
+// ------------------------------------------------------- the standing board
+//
+// Table, sheet and station are the drawing itself and outlive every level.
+// Everything a level brings with it — its input, its two machines — is built
+// and torn down by startLevel/clearLevel below.
 
 const table = new DraftingTable({ width: BOARD.width, height: BOARD.height });
 app.stage.addChild(table);
@@ -64,13 +61,6 @@ legend.x = SHEET.margin;
 legend.y = Math.round((SHEET.topMargin - legend.height) / 2);
 sheet.addChild(legend);
 
-const panel = new Panel(GOAL_COUNT, app.stage);
-panel.x = SHEET.x + SHEET.width + PANEL_GAP;
-panel.y = SHEET.y + Math.round((SHEET.height - panel.panelHeight) / 2);
-app.stage.addChild(panel);
-
-// ------------------------------------------------------- station and input
-
 const dropzone = new Dropzone({ size: FactoryTile.SIZE });
 const gridOrigin = sheet.getGridOrigin();
 dropzone.position.set(
@@ -81,90 +71,147 @@ sheet.addChild(dropzone);
 
 const dropOrigin = dropzone.getOriginIn(app.stage);
 
-// The input sits flush against the station's left edge, centred on the port
-// line a machine's inlet will occupy — which is exactly the contact
+// ------------------------------------------------------------------ levels
+
+let levelIndex = 0;
+
+// Everything the current level owns, so clearLevel can take it all back off
+// the board without hunting through the stage.
+let level = null;
+
+startLevel();
+
+function startLevel() {
+  const spec = parsePuzzle(PUZZLES[levelIndex]);
+
+  level = {
+    spec,
+    machineTiles: [],
+    homePositions: new Map(),
+    started: false,
+    output: null,
+  };
+
+  addInput(spec);
+  addMachineCards(spec);
+}
+
+// The value going in. An unknown enters as the symbol itself; anything else
+// enters as a ValueTile carrying its number, so the row that comes out the far
+// side reads as an arithmetic result rather than a count of anonymous units.
+//
+// It sits flush against the station's left edge, centred on the port line a
+// machine's inlet will occupy — which is exactly the contact
 // checkFactoryAdjacency tests for, so the moment a machine lands the pair is
 // already adjacent. It isn't draggable: the only thing the player places is a
 // machine.
-const inputTile = new UnitTile(app.stage);
-inputTile.eventMode = 'none';
-inputTile.x = dropOrigin.x - inputTile.unitSize;
-inputTile.y = dropOrigin.y + Math.round((FactoryTile.SIZE - inputTile.unitSize) / 2);
-app.stage.addChild(inputTile);
+function addInput(spec) {
+  const inputTile = spec.isUnknown
+    ? new VariableTile(app.stage)
+    : new ValueTile(app.stage, { value: spec.x });
 
-// ------------------------------------------------------------ machine cards
+  inputTile.eventMode = 'none';
+  inputTile.x = dropOrigin.x - inputTile.unitSize;
+  inputTile.y = dropOrigin.y + Math.round((FactoryTile.SIZE - inputTile.unitSize) / 2);
+  app.stage.addChild(inputTile);
 
-const rowWidth = MACHINES.length * CARD.width + (MACHINES.length - 1) * CARD.gap;
-const homePositions = new Map();
-
-let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
-
-for (const machine of MACHINES) {
-  const factoryTile = new FactoryTile(app.stage);
-
-  // The card hangs off the tile rather than sitting under it on the stage, so
-  // dragging a machine picks the whole card up with it.
-  const card = new MachineCard({ width: CARD.width, height: CARD.height });
-  factoryTile.attachCard(card);
-
-  const inset = card.inset(factoryTile.unitSize);
-  const home = { x: cardX + inset.x, y: CARD.y + inset.y };
-  factoryTile.position.set(home.x, home.y);
-  factoryTile.on('tiledragend', handleFactoryDrop);
-  app.stage.addChild(factoryTile);
-  factoryTile.addFactoryFunction(new FactoryFunction(machine));
-
-  homePositions.set(factoryTile, home);
-  cardX += CARD.width + CARD.gap;
+  level.inputTile = inputTile;
 }
 
-// Only one machine drives the puzzle — once one has been accepted, any other
-// dropped tile just goes back to its card.
-let puzzleStarted = false;
+// Both machines are offered on every level, loaded with the level's own
+// number — so the choice is never "which number?" but only "which operator?",
+// and a level can't be solved by taking the only card on the table.
+function addMachineCards(spec) {
+  const machines = [
+    { operator: '+', number: spec.number },
+    { operator: '×', number: spec.number },
+  ];
+
+  const rowWidth = machines.length * CARD.width + (machines.length - 1) * CARD.gap;
+  let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
+
+  for (const machine of machines) {
+    const factoryTile = new FactoryTile(app.stage);
+
+    // The card hangs off the tile rather than sitting under it on the stage, so
+    // dragging a machine picks the whole card up with it.
+    const card = new MachineCard({ width: CARD.width, height: CARD.height });
+    factoryTile.attachCard(card);
+
+    const inset = card.inset(factoryTile.unitSize);
+    const home = { x: cardX + inset.x, y: CARD.y + inset.y };
+    factoryTile.position.set(home.x, home.y);
+    factoryTile.on('tiledragend', handleFactoryDrop);
+    app.stage.addChild(factoryTile);
+    factoryTile.addFactoryFunction(new FactoryFunction(machine));
+
+    level.machineTiles.push(factoryTile);
+    level.homePositions.set(factoryTile, home);
+    cardX += CARD.width + CARD.gap;
+  }
+}
 
 function handleFactoryDrop(factoryTile) {
-  if (puzzleStarted || !dropzone.accepts(factoryTile)) {
+  if (level.started || !dropzone.accepts(factoryTile)) {
     returnToCard(factoryTile);
     return;
   }
 
-  puzzleStarted = true;
+  level.started = true;
 
   // Snap to the station exactly rather than wherever inside the forgiveness
   // margin it landed, so adjacency with the input is exact.
   const origin = dropzone.getOriginIn(app.stage);
   factoryTile.position.set(origin.x, origin.y);
 
-  // Committed — dragging it back out mid-animation would strand the sequence.
-  factoryTile.eventMode = 'none';
+  // Committed — the answer is the machine the player chose, and dragging
+  // either card mid-animation would strand the sequence.
+  for (const tile of level.machineTiles) tile.eventMode = 'none';
 
   // On the sheet it's a machine, not a card, so the backing goes away.
   factoryTile.shedCard();
 
-  checkFactoryAdjacency(inputTile, new Set([factoryTile])).then((producedTiles) => {
-    if (producedTiles) sendToPanel(producedTiles);
+  checkFactoryAdjacency(level.inputTile, new Set([factoryTile])).then((producedTiles) => {
+    level.output = producedTiles;
+    finishLevel(factoryTile.factoryFunction.operator, producedTiles);
   });
 }
 
 function returnToCard(factoryTile) {
-  const home = homePositions.get(factoryTile);
+  const home = level.homePositions.get(factoryTile);
   tween(factoryTile, { x: home.x, y: home.y }, RETURN_DURATION_MS);
 }
 
-function sendToPanel(tiles) {
-  const matched = Math.min(tiles.length, panel.goalCount);
+// The board says nothing, so the finished row says it: washed green it moves
+// on, washed red the level is dealt again from the start.
+function finishLevel(chosenOperator, producedTiles) {
+  const correct = producedTiles ? isCorrect(level.spec, producedTiles, chosenOperator) : false;
+  const verdict = correct ? theme.correct : theme.incorrect;
 
-  const moves = tiles.map((tile, i) => {
-    const target = i < matched ? panel.getSlotPosition(i) : panel.getOverflowPosition(i - matched);
+  for (const tile of producedTiles ?? []) tile.setColor(verdict);
 
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        tween(tile, { x: target.x, y: target.y }, PANEL_MOVE_DURATION_MS).then(resolve);
-      }, i * PANEL_MOVE_STAGGER_MS);
-    });
-  });
+  setTimeout(() => {
+    if (correct) levelIndex = (levelIndex + 1) % PUZZLES.length;
+    clearLevel();
+    startLevel();
+  }, VERDICT_HOLD_MS);
+}
 
-  Promise.all(moves).then(() => panel.evaluate(tiles));
+// Takes the level's own objects back off the board. The pieces overlap: an
+// AdditionWindow returns the original input as part of its row, and a
+// MultiplicationWindow destroys it along with itself as the stamping template
+// — so everything goes through `discard`, which is happy to be told twice.
+function clearLevel() {
+  for (const tile of level.output ?? []) discard(tile);
+  discard(level.inputTile);
+  for (const factoryTile of level.machineTiles) discard(factoryTile);
+  level = null;
+}
+
+function discard(displayObject) {
+  if (!displayObject || displayObject.destroyed) return;
+  displayObject.removeFromParent();
+  displayObject.destroy({ children: true });
 }
 
 // ------------------------------------------------------------ stage scaling
