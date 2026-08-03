@@ -1,0 +1,162 @@
+import { Container } from 'pixi.js';
+import { Booth } from '../components/Booth.js';
+import { Desk } from '../components/Desk.js';
+import { Customer } from '../components/Customer.js';
+import { Docket } from '../components/Docket.js';
+import { RequestBubble } from '../components/RequestBubble.js';
+import { tween } from '../utils/animate.js';
+import { theme } from '../theme.js';
+import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, BUBBLE } from '../layout.js';
+
+// The room: a service window with somebody at it, a desk, and one docket lying
+// on the desk.
+//
+// The scene owns the docket's whole life — it is destroyed and remade for every
+// attempt — and it owns the delivery test, because it owns the customer. What it
+// does **not** own is whether a delivery was right: it reports that one was made
+// and booth.js grades it. A room does not know arithmetic.
+//
+// Events:
+//   docketopened     — the docket was clicked; the drawing should be lifted
+//   docketdelivered  — the docket was released on the customer
+export class CounterScene extends Container {
+  static RETURN_MS = 240;
+  static VERDICT_HOLD_MS = 620;
+  static HANDOVER_MS = 300;
+
+  constructor(stage) {
+    super();
+
+    this._stage = stage;
+    this._request = null;
+
+    this.booth = new Booth({
+      width: BOARD.width,
+      height: BOARD.height,
+      window: {
+        x: BOOTH.windowX,
+        y: BOOTH.windowY,
+        width: BOOTH.windowWidth,
+        height: BOOTH.windowHeight,
+      },
+    });
+    this.addChild(this.booth);
+
+    // Into the opening, so the wall in front crops them. Nothing is masked.
+    this.customer = new Customer();
+    this.customer.position.set(CUSTOMER.x, CUSTOMER.floorY);
+    this.booth.opening.addChild(this.customer);
+
+    this.desk = new Desk({
+      width: BOARD.width,
+      height: BOARD.height - DESK.y,
+      lipDepth: DESK.lipDepth,
+    });
+    this.desk.position.set(0, DESK.y);
+    this.addChild(this.desk);
+
+    // The docket lives above the desk and below the bubble, and is replaced
+    // often enough to deserve a layer of its own.
+    this._docketLayer = new Container();
+    this.addChild(this._docketLayer);
+
+    // Last, so it is in front of the wall as well as the figure — a bubble that
+    // the frame could crop would be a bubble the player could fail to read.
+    this.bubble = new RequestBubble(stage, { bubble: true });
+    this.bubble.position.set(BUBBLE.x, BUBBLE.y);
+    this.bubble.visible = false;
+    this.addChild(this.bubble);
+  }
+
+  get docket() {
+    return this._docket;
+  }
+
+  // A new customer walks up and asks for something. The docket arrives with
+  // them, because there is nothing to fill in until there is a request.
+  async present(request) {
+    this._request = request;
+
+    this.bubble.setRequest(request);
+    this.bubble.visible = true;
+    this.bubble.alpha = 0;
+
+    await this.customer.enter(CUSTOMER.x);
+
+    this.newDocket();
+    await tween(this.bubble, { alpha: 1 }, CounterScene.HANDOVER_MS);
+  }
+
+  // A fresh docket on the desk. Called for the first attempt and for every retry
+  // — a refused docket is gone, and the next one is a new sheet of paper.
+  newDocket() {
+    this._clearDocket();
+
+    this._docket = new Docket(this._stage);
+    this._docket.position.set(DOCKET.x, DOCKET.y);
+    this._docket.alpha = 0;
+    this._docketLayer.addChild(this._docket);
+
+    this._docket.on('dockettapped', () => this.emit('docketopened', this._docket));
+    this._docket.on('tiledragend', this._onDocketDropped, this);
+
+    return tween(this._docket, { alpha: 1 }, CounterScene.HANDOVER_MS);
+  }
+
+  _clearDocket() {
+    if (!this._docket || this._docket.destroyed) return;
+
+    this._docket.removeFromParent();
+    this._docket.destroy({ children: true });
+    this._docket = null;
+  }
+
+  _onDocketDropped(docket) {
+    if (this.customer.accepts(docket)) {
+      this.emit('docketdelivered', docket);
+      return;
+    }
+
+    tween(docket, { x: DOCKET.x, y: DOCKET.y }, CounterScene.RETURN_MS);
+  }
+
+  // ------------------------------------------------------------- the verdict
+  //
+  // The wash is the whole feedback channel, in keeping with a board that carries
+  // no words. Green and red are already what the palette means by right and
+  // wrong; nothing here says why.
+
+  async accept() {
+    this._docket.eventMode = 'none';
+    this._docket.setColor(theme.correct);
+
+    await pause(CounterScene.VERDICT_HOLD_MS);
+
+    // They take it with them. The docket goes when they do.
+    await Promise.all([
+      tween(this.bubble, { alpha: 0 }, CounterScene.HANDOVER_MS),
+      tween(this._docket, { alpha: 0 }, CounterScene.HANDOVER_MS),
+      this.customer.leave(),
+    ]);
+
+    this._clearDocket();
+    this.bubble.visible = false;
+  }
+
+  // Refused. **The customer stays** — they still want what they asked for — and a
+  // clean docket comes back out. Nothing explains the refusal, so the only place
+  // to look for the reason is the drawing.
+  async refuse() {
+    this._docket.eventMode = 'none';
+    this._docket.setColor(theme.incorrect);
+
+    await pause(CounterScene.VERDICT_HOLD_MS);
+    await tween(this._docket, { alpha: 0 }, CounterScene.HANDOVER_MS);
+
+    await this.newDocket();
+  }
+}
+
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

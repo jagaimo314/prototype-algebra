@@ -67,3 +67,41 @@ export const LEDGER = { x: 790, y: 200 };
 // position is the plate's base at the pivot's centreline, so the lever stands on
 // this point the way a crate stands in a cell.
 export const LEVER = { x: 70, y: 470 };
+
+// The drawing pin that closes the schematic, in the sheet's own top-right
+// corner, inside the ruled border. Sheet-local, like the belt and the ledger.
+export const PIN = { x: 962, y: 30 };
+
+// ------------------------------------------------------------- the counter
+//
+// booth.js draws the room the drawing is looked at in: a wall with a service
+// window, a customer behind the glass, and a desk with one docket on it. These
+// are **board** coordinates like SHEET and CARD, not sheet-local ones — the room
+// is not on the paper.
+
+// The service window. The wall runs the full board; this is the hole in it.
+export const BOOTH = {
+  windowX: 300,
+  windowY: 56,
+  windowWidth: 680,
+  windowHeight: 330,
+  sillDepth: 20, // the ledge below the opening, catching the light
+  frameWidth: 14,
+};
+
+// The desk, in the foreground. `y` is its top surface; it runs to the bottom of
+// the board from there, so there is no ground line — nothing on this board has
+// one.
+export const DESK = { y: 470, lipDepth: 26 };
+
+// Where the docket lies when nobody is holding it. Top-left, since a Docket is
+// a Tile and a Tile hangs from its top-left corner.
+export const DOCKET = { x: 268, y: 556 };
+
+// The customer, standing at the glass. `floorY` is below the window's lower
+// edge, so the frame crops them at the waist the way a service window does.
+export const CUSTOMER = { x: 700, floorY: 470 };
+
+// The request bubble's centre. Left of the figure and over the opening, with
+// its tail pointing back at whoever is talking.
+export const BUBBLE = { x: 448, y: 158 };

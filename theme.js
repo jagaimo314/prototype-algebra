@@ -2,6 +2,37 @@
 // so switching the sheet from schematic to blueprint is a single assignment
 // rather than a hunt through the drawing code.
 
+// ------------------------------------------------------------------ the room
+//
+// The booth the drawing is looked at *in*: a wall with a service window, a desk,
+// and whoever is standing at the glass. It is deliberately a different register
+// from everything else in this file — flat blocked colour and light, no paper,
+// no ink, none of the sheet's drawing conventions. That difference is the
+// mechanic: the docket is the only line-art object in the room, so picking it up
+// reads as picking up a drawing rather than as a menu opening.
+//
+// These are spread into **both** palettes, with the same values in each. The
+// sheet changes stock when the palette switches; the room the sheet is lying in
+// does not. Same keys, same numbers, on purpose — the palettes have to share one
+// shape or the one-line switch at the bottom of this file stops working.
+const ROOM = {
+  room: 0x3b4149, // the wall you are inside
+  roomShadow: 0x272c32, // the reveal of the window opening
+  roomLight: 0x565d67, // the lit face of the sill and the desk
+  roomDeep: 0x22262c, // the desk's front, out of the light
+
+  outside: 0x0f1216, // whatever is beyond the glass
+  glass: 0x2b333b,
+
+  // The customer, until the art pass. **Lighter than `outside`, not darker.**
+  // The obvious reading of a figure at a window is a silhouette against the
+  // night, and it does not work: at the same value as what is behind them, and
+  // with the glass muting both, they disappear. The booth's own light falls on
+  // whoever is at the glass, so they are lit and the night is not.
+  figure: 0x333a43,
+  figureEdge: 0x848e99, // the rim that light leaves on them
+};
+
 export const SCHEMATIC = {
   // area outside the fixed board once the window doesn't match its ratio
   backdrop: '#241a10',
@@ -33,6 +64,8 @@ export const SCHEMATIC = {
   // resets — the only feedback the board gives, so it has to read at a glance
   correct: 0x2f7d4f,
   incorrect: 0xb03a2e,
+
+  ...ROOM,
 };
 
 export const BLUEPRINT = {
@@ -60,6 +93,8 @@ export const BLUEPRINT = {
 
   correct: 0x7fd6a0,
   incorrect: 0xf08a7d,
+
+  ...ROOM,
 };
 
 // The active palette. Swap this to BLUEPRINT to render the whole board on

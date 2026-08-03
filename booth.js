@@ -1,0 +1,218 @@
+import { Application, Container, Graphics, Rectangle } from 'pixi.js';
+import { CounterScene } from './scenes/CounterScene.js';
+import { SchematicScene } from './scenes/SchematicScene.js';
+import { Docket } from './components/Docket.js';
+import { isSatisfied } from './utils/request.js';
+import { REQUESTS } from './requests.js';
+import { tween } from './utils/animate.js';
+import { BOARD } from './layout.js';
+
+// The game. A customer at a service window asks for something; the drawing on
+// the desk is where you work out how to give it to them.
+//
+// Two scenes on one fixed board, and one object joining them: tap the docket and
+// the drawing comes up to the eye, pull the pin and it goes back down, drag it
+// to the customer and you have answered.
+//
+// This file owns three things and no more: the stage, the transition between the
+// two scenes, and the grading. Neither scene knows the other exists — the room
+// does not know arithmetic, and the drawing does not know who asked.
+
+const app = new Application();
+await app.init({ background: '#14171b', resizeTo: window });
+document.getElementById('app').appendChild(app.canvas);
+
+app.stage.eventMode = 'static';
+
+// ------------------------------------------------------------------ scenes
+
+const counter = new CounterScene(app.stage);
+app.stage.addChild(counter);
+
+// Dropped over the room while the drawing is up, so the transition darkens
+// rather than cross-fades. Dimming the scene's own alpha instead would make
+// every overlapping shape in it translucent against its neighbours.
+const scrim = new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(0x000000);
+scrim.alpha = 0;
+scrim.eventMode = 'none';
+app.stage.addChild(scrim);
+
+// The transform that lifts the drawing lives here rather than on the scene, so
+// nothing inside the schematic ever sees a scaled coordinate and layout.js stays
+// absolute. The scene is authored at 1280 x 800 either way; only this container
+// knows it is currently the size of a docket.
+const focusLayer = new Container();
+focusLayer.pivot.set(BOARD.width / 2, BOARD.height / 2);
+focusLayer.visible = false;
+app.stage.addChild(focusLayer);
+
+let request = REQUESTS[0];
+let index = 0;
+
+const schematic = new SchematicScene(app.stage, { request, closable: true });
+focusLayer.addChild(schematic);
+
+// ------------------------------------------------------------- the transition
+//
+// Picking a drawing up, not switching a view. The docket is a miniature of the
+// sheet, so growing it from where it lies into the whole board is the same
+// object getting closer — which is the entire reason the room is drawn in a
+// different register from the drawing.
+
+const FOCUS_MS = 380;
+const SCRIM_ALPHA = 0.62;
+
+// Where the drawing starts from, as a fraction of the board: the docket is that
+// much of the board's width, so it grows from its own size rather than from an
+// arbitrary one.
+const DOCKET_SCALE = Docket.SIZE / BOARD.width;
+
+let focused = false;
+let transitioning = false;
+let busy = false;
+
+// Only one scene takes input at a time, and neither does mid-transition. Both
+// flags are set: `eventMode` prunes the branch and `interactiveChildren` stops
+// anything inside it being hit-tested on its own.
+//
+// This matters more than it looks. Tile follows a drag with a listener on the
+// **stage**, not on itself, so a tile that were grabbed while its scene was
+// being scaled would keep tracking the cursor across a moving parent.
+function gate() {
+  const roomLive = !transitioning && !focused;
+  const drawingLive = !transitioning && focused;
+
+  counter.eventMode = roomLive ? 'static' : 'none';
+  counter.interactiveChildren = roomLive;
+
+  focusLayer.eventMode = drawingLive ? 'static' : 'none';
+  focusLayer.interactiveChildren = drawingLive;
+}
+
+async function lift() {
+  if (transitioning || focused || !counter.docket) return;
+
+  transitioning = true;
+  gate();
+
+  const from = counter.docket.centre();
+
+  focusLayer.visible = true;
+  focusLayer.alpha = 0;
+  focusLayer.position.set(from.x, from.y);
+  focusLayer.scale.set(DOCKET_SCALE);
+
+  await Promise.all([
+    tween(focusLayer.position, { x: BOARD.width / 2, y: BOARD.height / 2 }, FOCUS_MS),
+    tween(focusLayer.scale, { x: 1, y: 1 }, FOCUS_MS),
+    tween(focusLayer, { alpha: 1 }, FOCUS_MS),
+    tween(scrim, { alpha: SCRIM_ALPHA }, FOCUS_MS),
+  ]);
+
+  // The board covers the whole view once it arrives, so the room stops being
+  // drawn at all until it is needed again.
+  counter.visible = false;
+
+  focused = true;
+  transitioning = false;
+  gate();
+}
+
+async function lower() {
+  if (transitioning || !focused) return;
+
+  transitioning = true;
+  focused = false;
+  gate();
+
+  counter.visible = true;
+
+  // Back to wherever the docket is lying now, not to where it was picked up —
+  // it may have been dragged and returned in between.
+  const to = counter.docket ? counter.docket.centre() : { x: BOARD.width / 2, y: BOARD.height / 2 };
+
+  await Promise.all([
+    tween(focusLayer.position, { x: to.x, y: to.y }, FOCUS_MS),
+    tween(focusLayer.scale, { x: DOCKET_SCALE, y: DOCKET_SCALE }, FOCUS_MS),
+    tween(focusLayer, { alpha: 0 }, FOCUS_MS),
+    tween(scrim, { alpha: 0 }, FOCUS_MS),
+  ]);
+
+  focusLayer.visible = false;
+
+  transitioning = false;
+  gate();
+}
+
+// ------------------------------------------------------------------ the loop
+
+counter.on('docketopened', lift);
+schematic.on('schematicclosed', lower);
+counter.on('docketdelivered', deliver);
+
+// Handing it over is the only commit in the game. Everything before it is
+// reversible; this is not, which is why it is a deliberate drag across the desk
+// rather than a button.
+async function deliver() {
+  if (busy) return;
+  busy = true;
+
+  if (isSatisfied(request, schematic.contents)) {
+    await counter.accept();
+
+    index = (index + 1) % REQUESTS.length;
+    request = REQUESTS[index];
+
+    schematic.load(request);
+    await counter.present(request);
+  } else {
+    // The customer stays; they still want what they asked for. A retry needs a
+    // cleared board because a placed machine cannot be taken back out — see the
+    // rough edges. Until it can, starting over is the only way to change a chain.
+    await counter.refuse();
+    schematic.load(request);
+  }
+
+  busy = false;
+}
+
+counter.present(request);
+gate();
+
+// ------------------------------------------------------------ stage scaling
+
+// Same fixed-board scaling as the other pages: everything is drawn once at
+// 1280 x 800 and the whole stage is scaled to fit, so no scene reflows.
+function fitStage() {
+  const scale = Math.min(app.screen.width / BOARD.width, app.screen.height / BOARD.height);
+
+  app.stage.scale.set(scale);
+  app.stage.x = Math.round((app.screen.width - BOARD.width * scale) / 2);
+  app.stage.y = Math.round((app.screen.height - BOARD.height * scale) / 2);
+
+  // hitArea is interpreted in the stage's own (now scaled) space, so the whole
+  // window has to be expressed there — otherwise Tile's stage-level pointermove
+  // stops firing as soon as a drag leaves the board.
+  app.stage.hitArea = new Rectangle(
+    -app.stage.x / scale,
+    -app.stage.y / scale,
+    app.screen.width / scale,
+    app.screen.height / scale,
+  );
+}
+
+fitStage();
+app.renderer.on('resize', fitStage);
+
+globalThis.__PROBE__ = {
+  app,
+  counter,
+  schematic,
+  focusLayer,
+  lift,
+  lower,
+  deliver,
+  get request() { return request; },
+  get focused() { return focused; },
+  get contents() { return schematic.contents; },
+};

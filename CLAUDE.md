@@ -19,9 +19,12 @@ Four separate pages, each with its own script, sharing the same component module
 | `index.html` | `main.js` | The game — a fixed-size board with one machine station, playing the levels in `puzzles.js`. |
 | `sandbox.html` | `sandbox.js` | Free play on a plain grid with a row of every tile type. Tiles snap anywhere; no goal, no station, no board framing. |
 | `animation-test.html` | `animation-test.js` | Two side-by-side machine rigs (`+3` and `×3`) with Reset buttons, for iterating on a machination animation without dragging tiles through the whole game. |
-| `game.html` | `game.js` | **The board.** One conveyor, a crate standing in the first cell, open cells a machine can be dropped straight into, and a ledger of what has been placed. Machines are placed and the record fills; the belt itself does not move yet. |
+| `game.html` | `game.js` | **The board, on its own.** One conveyor, a consist standing in the first cell, open cells a machine can be dropped straight into, a ledger, and a drive lever that runs it. Nobody is asking for anything: no request, no goal, no verdict. |
+| `booth.html` | `booth.js` | **The game.** A customer at a service window asks for something; the docket on the desk opens the board above, where you build the answer. |
 
-The two harnesses have diverged from the game on purpose: `sandbox.js` is where mechanics get tried out loose, `main.js` is where the composed board lives. Wiring a new component into `sandbox.js` first is still the cheapest way to see it.
+`game.js` and `booth.js` mount the *same* `SchematicScene` — the board is one implementation with two front doors. `game.html` is the place to iterate on the belt without a room around it, which is why it stays.
+
+The two harnesses have diverged from the game on purpose: `sandbox.js` is where mechanics get tried out loose, `main.js` is where the older single-station board lives. Wiring a new component into `sandbox.js` first is still the cheapest way to see it.
 
 ## Design direction
 
@@ -37,13 +40,16 @@ A PixiJS (v8) prototype. There is no framework or state-management abstraction b
 
 ### Where files live
 
-Three places, and the split is by *what a module is*, not by what it's for:
+Four places, and the split is by *what a module is*, not by what it's for:
 
-- **`components/`** — every class that draws itself. All of these are Pixi `Container` subclasses: `Tile` and its descendants, the board furniture (`DraftingTable`, `Sheet`, `Grid`, `Legend`, `Dropzone`, `MachineCard`, `Panel`), the machine parts (`MachineDrawing`, `MachineFunction`, `MachineTile`, `Magazine`) and the machination windows.
-- **`utils/`** — the modules that are a function rather than a class: `animate.js`, `applyMachine.js`, `machineAdjacency.js`, `puzzle.js`, `snap.js`.
-- **the root** — the three entry scripts (`main.js`, `sandbox.js`, `animation-test.js`) beside their HTML, plus the plain-data modules they read: `theme.js`, `layout.js`, `puzzles.js`. Those three are neither drawings nor behaviour, which is why they stay out of both folders.
+- **`components/`** — every class that **draws** itself. All of these are Pixi `Container` subclasses: `Tile` and its descendants, the board furniture (`DraftingTable`, `Sheet`, `Grid`, `Legend`, `Dropzone`, `MachineCard`, `SheetPin`, `Panel`), the machine parts (`MachineDrawing`, `MachineFunction`, `MachineTile`, `Magazine`), the machination windows, and the room (`Booth`, `Desk`, `Customer`, `Docket`, `RequestBubble`).
+- **`scenes/`** — a class that **composes** components into a playable view: `SchematicScene`, `CounterScene`. These are Containers too, so the component test alone doesn't separate them — the distinction is that a scene is a composition root, the job an entry script used to do at module scope. There are two of them now and something has to hold both, which is the whole reason this folder exists.
+- **`utils/`** — the modules that are a function rather than a class: `animate.js`, `applyMachine.js`, `machineAdjacency.js`, `puzzle.js`, `request.js`, `snap.js`.
+- **the root** — the entry scripts (`main.js`, `sandbox.js`, `animation-test.js`, `game.js`, `booth.js`) beside their HTML, plus the plain-data modules they read: `theme.js`, `layout.js`, `puzzles.js`, `requests.js`. Those are neither drawings nor behaviour, which is why they stay out of the folders.
 
-A new module goes wherever that test puts it: if it `extends Container`, it's a component; if it exports functions, it's a util.
+A new module goes wherever that test puts it: if it draws, it's a component; if it composes a view, it's a scene; if it exports functions, it's a util.
+
+**A scene is handed what it needs and emits what happened.** `SchematicScene` takes the stage (because `Tile` follows drags with a stage-level listener) and a request; it emits `runcomplete` and `schematicclosed`. It does not know who asked or whether the answer was right. `CounterScene` owns the customer and the docket and emits `docketopened` / `docketdelivered`; it does not know any arithmetic. `booth.js` is the only file that knows both — it owns the stage, the transition and the grading, and nothing else.
 
 ### Naming: a machine is not a factory
 
@@ -56,6 +62,10 @@ Reserve "factory" for when chaining lands (see the rough edges) and there is an 
 `theme.js` exports two palettes of identical shape — `SCHEMATIC` (ink on off-white paper, the default) and `BLUEPRINT` (pale lines on navy) — plus `theme`, the active one. **Every drawing module imports `theme` and reads colours from it.** Switching the whole board to blueprint stock is a one-line change at the bottom of `theme.js`; adding a hardcoded colour anywhere else breaks that.
 
 Note that palettes are read at module load, so `UnitTile.DEFAULT_COLOR` and friends are resolved once at import time. Swapping palettes at runtime is not supported and would need those statics to become getters.
+
+**The room is a third group, spread into both palettes with identical values.** `ROOM` (`room`, `roomShadow`, `roomLight`, `roomDeep`, `outside`, `glass`, `figure`, `figureEdge`) is the booth's flat blocked colour — deliberately not paper and ink. It is spread into `SCHEMATIC` and `BLUEPRINT` alike because the palettes have to share one shape, and the values are the same in both on purpose: the sheet changes stock when the palette switches, the room the sheet is lying in does not.
+
+One counter-intuitive value worth not "fixing": **`figure` is lighter than `outside`.** A silhouette against the night is the obvious reading and it does not work — at the same value as what is behind them, with the glass muting both, the customer disappears. The booth's own light falls on whoever is at the glass; the night is not lit.
 
 ### The fixed board
 
@@ -218,6 +228,28 @@ There is no separate place to compose a chain. **The cells of the run are the st
 
 **This mode keeps the collection model rather than departing from it** — the earlier "one crate carrying a number" sketch is gone. That has a cost the drawing cannot hide: **a collection outgrows its cell almost immediately.** `x + 3` is 138px against a 128 pitch, and `2x + 6` is 276px — over two cells wide, and wide enough to hang off the end of a five-cell run. See the rough edges.
 
+### The booth
+
+`booth.js` is the game as a loop: a customer asks, you build, you hand it over. Two scenes on the same fixed board, joined by one object.
+
+- **`CounterScene`** (`scenes/CounterScene.js`) — the room. It owns the docket's whole life (destroyed and remade for every attempt) and the delivery test, because it owns the customer. It does **not** own whether a delivery was right.
+  - **`Booth`** — wall, window, glass, sill, and the night beyond. The wall is drawn as **four rects around the opening** — a genuine hole, not a frame laid over a picture — so whoever stands in `booth.opening` is cropped by the wall in front of them and nothing has to be masked.
+  - **`Customer`** — a blocked figure at the glass, no face. **All the drawing is in `_draw()`**, so the art pass is a rewrite of one method and no other file learns the figure's proportions. `accepts(item)` is a plain overlap test and deliberately *not* `Dropzone`'s rounded origin: rounding exists because `machineAdjacency.js` compares edges with `===`, and nothing on the delivery path does an equality test.
+  - **`RequestBubble`** — the request in glyphs, built from `UnitTile` and `Crate` rather than from marks invented for it. The `Legend`'s `= 1` already says what a carrier is worth, so the request needs no key of its own, and a request stated in the parts the run is made of asserts the collection model before the player builds anything. `bubble: false` draws the row bare — that is the work-order copy in the sheet's top margin.
+  - **`Docket`** — a `Tile` at 64px drawn as a **miniature of the schematic sheet**, and the only line-art object in a blocked-colour room. Tapping it lifts the drawing; dragging it to the customer delivers.
+- **Tap and drag are told apart in `Docket`, not in `Tile`.** `Tile` emits `tiledragend` on every `pointerup`, so a click is a zero-distance drag. `Docket._onDragEnd` measures travel against `TAP_SLOP` (screen pixels — `event.global` is renderer space) and emits `dockettapped` *or* `tiledragend`, never both. It repeats Tile's three lines of cleanup rather than calling `super`, because super would emit `tiledragend` before this could decide it was a tap — and a tap that also read as a drop would grade as handing over an untouched docket.
+
+**The transition is picking a drawing up, not switching a view.** `booth.js` wraps the schematic in a `focusLayer` that owns the transform — pivoted at the board's centre, tweened from the docket's position and scale up to 1, with a scrim darkening the room behind. Nothing inside the schematic ever sees a scaled coordinate, so `layout.js` stays absolute. Two things this imposes:
+
+- **The docket has to look like what it becomes**, or the lift reads as substitution rather than approach. That is why it is a small drawing sheet and not a folded page, and it is what makes the room's different visual register pay for itself.
+- **Input is gated on both scenes during the transition** (`eventMode` *and* `interactiveChildren`). `Tile` follows a drag with a listener on the **stage**, so a tile grabbed while its scene was being scaled would keep tracking the cursor across a moving parent.
+
+**A refused delivery keeps the customer and resets the board.** `SchematicScene.load(request)` returns every machine to the tray, re-shows the stations, reloads the consist, clears the ledger and resets the lever and the pin. It has to: a placed machine cannot be taken back out, so a retry on a chain that already failed would otherwise be unwinnable. This routes around *"a placed machine is committed"* rather than fixing it.
+
+`load` also takes `{ machines }` — a chain the player was *given* rather than built, applied through the same `_placeInCell` a drop uses. Nothing produces those yet; the option exists so that door is already the only door. Correspondingly, `utils/request.js` grades the **output** and never what was placed: `1 → 4` is `×4`, or `+3`, or `×2` then `×2`, and all three are right.
+
+`requests.js` is the request list, plain data like `puzzles.js`: `{ label, in, out, tray }`, where `in` and `out` are `{ crates, units }` — exactly what `Consist.setContents` takes and what the run keeps its arithmetic in, so a request needs no translation to become the belt's opening load.
+
 ### Goal panel
 
 **`Panel`** (`components/Panel.js`) is a column of empty `UnitTile` slots sized to `goalCount`, with `getSlotPosition(i)` / `getOverflowPosition(i)` and an `evaluate(tiles)` that colors by tile count.
@@ -249,15 +281,16 @@ A new operator costs a string on the machine's plate, not an asset — every mac
 
 Deliberate prototype-stage gaps, listed so they aren't mistaken for bugs to fix incidentally:
 
-- **Nothing on the board states the goal.** The level knows what `math` it wants; the player only finds out by running a machine and seeing the row go red. The goal panel used to stand in for this and no longer can (see above), so a wordless way to show the target is the open design problem.
+- **`main.js` still states no goal.** On the booth this is solved — the customer asks, and the same glyph row is pinned in the sheet's top margin as a work order — but `main.js`'s levels have no equivalent and still only tell the player by going red.
 - **One machine, one station.** Chaining machines into an expression is the next design problem, not an oversight. It's also why `puzzles.js` is limited to a single operation even though `math` is a string that could carry more — and it's the point at which "factory" becomes a word worth using again (see "Naming: a machine is not a factory").
 - **The machination windows' internals are still unthemed.** The extruder pipe, claw and arm are hardcoded greys and read as foreign against paper. The bubble and belt are themed; the mechanism inside is not.
 - **The sheet is mostly empty.** 29 × 14 cells with a single station on it.
 - **A collection outgrows the run.** This is the biggest open problem on the board. A row grows by 32px per unit and multiplies wholesale, so `2x + 6` is already 276px against a 128 cell and a third machine pushes it off the end of the belt. Nothing clamps, wraps or scrolls it. Either the belt scrolls under a stationary consist, or a full cell collapses into something denser, or cargo stops being drawn one tile at a time past some count — undecided.
 - **No machination window on the conveyor.** `applyMachine` takes `showMachinationWindow` (default true, and every existing caller wants it), but the conveyor run doesn't go through `applyMachine` at all: the windows are written around a single `Tile` — `unitTile.unitSize`, `new tile.constructor(...)` — and a `Consist` is a collection whose head is a `Crate`, which is not a `Tile`. Routing a collection through the bubble means teaching `MachinationsWindow` to take a row rather than a tile.
-- **No verdict.** The run reaches the exit cell and stops. Nothing states a goal, nothing grades the row.
+- **The run itself still has no verdict.** Reaching the exit cell does nothing; grading happens only when the docket is handed over, and only on the booth page. `game.html` runs the belt and stops.
 - **Turn-to-invert doesn't exist yet.** It is the solving move and the whole of chapters 3–5, and it is blocked on migrating `OperatorStand`'s two-faced plate onto `MachineTile` (see above).
-- **A placed machine is committed.** `eventMode` goes to `'none'` and it can't be pulled back out, so a chain can't be rearranged — which is most of the point of composing in place. Taking one back means reparenting from `runLayer` to the stage, the `toGlobal`/`toLocal` pattern used elsewhere.
+- **A placed machine is committed.** `eventMode` goes to `'none'` and it can't be pulled back out, so a chain can't be rearranged — which is most of the point of composing in place. Taking one back means reparenting from `runLayer` to the scene, the `toGlobal`/`toLocal` pattern used elsewhere. The booth's retry loop makes this *more* conspicuous, not less: changing one machine means starting the whole chain over, because clearing the board is the only way the game has to change it.
+- **Nothing is at stake.** A refused delivery costs a retry and nothing else — the customer waits indefinitely and a fresh docket appears. Whatever pressure the loop eventually carries (a queue, a clock, a consequence) is an open design question, and the reference game's answer to it is not automatically this game's.
 - **Five cells is three operations.** Input, three stations, exit. A chapter wanting four operations needs a sixth cell, and at a 128 pitch the belt is already near the sheet's width — so either the ledger moves off the right edge or the pitch comes back down, which would undo the one-cell-one-operation coupling.
 - `ValueTile`'s non-text ("visual") representation mode is a TODO, not implemented.
 - **`node_modules` is tracked in git** — it came in with the initial commit and has not been cleaned up.
