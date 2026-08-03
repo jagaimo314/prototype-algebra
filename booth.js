@@ -139,6 +139,7 @@ async function lower() {
   ]);
 
   focusLayer.visible = false;
+  schematic.putAway();
 
   transitioning = false;
   gate();

@@ -21,7 +21,6 @@ import {
   SHEET,
   BELT,
   CRATE_CELL,
-  STATION_CELLS,
   LEDGER,
   LEVER,
   PIN,
@@ -71,7 +70,15 @@ export class SchematicScene extends Container {
     ],
   };
 
-  constructor(stage, { request = SchematicScene.DEFAULT_REQUEST, closable = false } = {}) {
+  // `ledger` is off by default. The record is a reading aid, not part of the
+  // apparatus — the belt says what happened by what is standing on it — and the
+  // sheet is worth more as run than as bookkeeping. Turning it on costs the run
+  // a cell, which is the honest price: see BELT in layout.js.
+  constructor(stage, {
+    request = SchematicScene.DEFAULT_REQUEST,
+    closable = false,
+    ledger = false,
+  } = {}) {
     super();
 
     // Tile follows a drag with a listener on the **stage**, not on itself, so
@@ -79,12 +86,20 @@ export class SchematicScene extends Container {
     this._stage = stage;
     this._request = request;
 
+    this.cells = ledger ? BELT.cells : BELT.cellsWithoutLedger;
+
+    // The first cell is where the consist starts and the last is the exit it
+    // leaves by; everything between them is a station. Derived rather than
+    // listed, so a longer run is one number and not two places to keep in step.
+    this.stationCells = [];
+    for (let cell = CRATE_CELL + 1; cell < this.cells - 1; cell++) this.stationCells.push(cell);
+
     this._homePositions = new Map();
     this._driving = false;
 
     this._buildTable();
     this._buildRun();
-    this._buildLedger();
+    if (ledger) this._buildLedger();
     this._buildLever();
     this._buildWorkOrder();
     if (closable) this._buildPin();
@@ -136,13 +151,13 @@ export class SchematicScene extends Container {
     this.sheet.addChild(this.runLayer);
 
     this.belt = new ConveyorBelt({
-      cells: BELT.cells,
+      cells: this.cells,
       cellPitch: BELT.cellPitch,
       direction: SchematicScene.RUN_DIRECTION,
     });
     this.belt.position.set(BELT.x, BELT.deckY);
 
-    this.stations = STATION_CELLS.map((cell) => {
+    this.stations = this.stationCells.map((cell) => {
       const origin = this._stationOrigin(cell);
 
       const zone = new Dropzone({
@@ -179,7 +194,7 @@ export class SchematicScene extends Container {
   _buildLedger() {
     this.ledger = new Ledger({
       columns: [34, 34, 56],
-      rows: STATION_CELLS.length + 2,
+      rows: this.stationCells.length + 2,
       header: Ledger.HEADER_HEIGHT,
       footing: true,
     });
@@ -267,6 +282,18 @@ export class SchematicScene extends Container {
     for (const spec of machines) this._placeGiven(spec);
   }
 
+  // The drawing has been put back on the desk. Called once the lift has finished
+  // running backwards, so anything undone here is undone off-screen.
+  //
+  // The pin is the reason this exists. It latches when it is pulled — that is
+  // what makes a thrown control stay visibly thrown — so without something to
+  // push it back in, it works exactly once and the second close does nothing.
+  // `load` resets it too, but `load` only runs on a delivery, and closing the
+  // drawing is not delivering it.
+  putAway() {
+    this.pin?.reset();
+  }
+
   _clearPlaced() {
     for (const station of this.stations) {
       if (station.machine) {
@@ -279,6 +306,8 @@ export class SchematicScene extends Container {
   }
 
   _resetLedger() {
+    if (!this.ledger) return;
+
     // The opening balance is drawn, not written. What goes in the cell depends
     // on what went in: a crate when the run starts on an unknown, a carrier when
     // it starts on plain ones.
@@ -316,6 +345,8 @@ export class SchematicScene extends Container {
   // An empty cell leaves ruled space rather than a placeholder, so the record
   // visibly fills as the run is built.
   _recordPlacements() {
+    if (!this.ledger) return;
+
     this.stations.forEach((station, i) => {
       const machineFunction = station.machine?.machineFunction;
 
@@ -425,7 +456,7 @@ export class SchematicScene extends Container {
     // a travelling crate would make the ledger a lie.
     for (const machineTile of this._homePositions.keys()) machineTile.eventMode = 'none';
 
-    for (let cell = CRATE_CELL + 1; cell < BELT.cells; cell++) {
+    for (let cell = CRATE_CELL + 1; cell < this.cells; cell++) {
       await tween(this.consist, { x: this._cellX(cell) }, SchematicScene.TRAVEL_MS);
 
       const station = this.stations.find((candidate) => candidate.cell === cell);
@@ -456,7 +487,7 @@ export class SchematicScene extends Container {
 
     station.machine.emptyMagazine();
 
-    this.ledger.setCell(
+    this.ledger?.setCell(
       OPENING_ROW + 1 + this.stations.indexOf(station),
       COLUMN.carried,
       expressionOf(this._contents, this.consist.label),

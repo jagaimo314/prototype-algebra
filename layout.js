@@ -45,21 +45,27 @@ export const PANEL_GAP = 40;
 
 // One belt, and the pitch is a machine's own width rather than the class's 64.
 // That is what makes a cell one operation: at 64 a 128px machine straddles two
-// cells and a flight runs straight through its operator plate. The cost is
-// length — 5 * 128 + 44 = 684 wide — which is why there is one belt here and not
-// two, and why the transfer plate is off this board.
+// cells and a flight runs straight through its operator plate.
+//
+// **The length depends on whether the ledger is on the sheet.** A belt is
+// `cells * cellPitch + 44` wide and the sheet's drawing area is 928, so from
+// x = 40 there is room for six cells (852) and not seven (980). The ledger takes
+// the right-hand column, and that column is worth exactly one cell at this
+// pitch — so a board without a ledger is a board with one more operation on it.
+// That is the sixth cell "five cells is three operations" was asking for.
 export const BELT = {
   x: 40,
   deckY: 288,
-  cells: 5,
   cellPitch: 128,
+  cells: 5, // with the ledger:    input + 3 operations + exit
+  cellsWithoutLedger: 6, //        input + 4 operations + exit
 };
 
-// Which cell the crate stands in, and which are open for a machine. The run
-// reads left to right: the input, three operations, and an exit the output
-// leaves by.
+// Which cell the consist stands in to start. Everything between it and the last
+// cell is open for a machine — the run reads left to right as the input, the
+// operations, and an exit the output leaves by — so the stations are derived from
+// the belt's length rather than listed here.
 export const CRATE_CELL = 0;
-export const STATION_CELLS = [1, 2, 3];
 
 export const LEDGER = { x: 790, y: 200 };
 
@@ -94,9 +100,11 @@ export const BOOTH = {
 // one.
 export const DESK = { y: 470, lipDepth: 26 };
 
-// Where the docket lies when nobody is holding it. Top-left, since a Docket is
-// a Tile and a Tile hangs from its top-left corner.
-export const DOCKET = { x: 268, y: 556 };
+// Where the docket lies when nobody is holding it: squarely in the middle of the
+// desk, since it is the only thing on it and the only thing to touch. Top-left,
+// because a Docket is a Tile and a Tile hangs from its top-left corner — so this
+// is the desk's centre (640, (470 + 800) / 2) less half of Docket.SIZE.
+export const DOCKET = { x: 576, y: 571 };
 
 // The customer, standing at the glass. `floorY` is below the window's lower
 // edge, so the frame crops them at the waist the way a service window does.
