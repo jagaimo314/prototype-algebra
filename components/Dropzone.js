@@ -1,12 +1,19 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from '../theme.js';
 
-// The one station on the sheet where a machine may be placed, drawn the way an
-// unoccupied component reads on a drawing: a dashed outline of what fits, with
-// port stubs where the process line crosses it.
+// A station where a machine may be placed, drawn the way an unoccupied
+// component reads on a drawing: a dashed outline of what fits, with port stubs
+// where the process line crosses it.
 //
 // It is a target, never a parent — it just reports whether a dropped tile
 // landed close enough to count.
+//
+// `height` is separate from `size` because a station standing in a conveyor cell
+// is not square: it runs from the machine's top down to the deck and stops,
+// since everything below that is inside the belt. The outline is left open along
+// that bottom edge, so an empty cell reads as a gap in the run rather than as a
+// box buried in it — and `portY` therefore has to be given rather than assumed
+// to be the outline's midpoint.
 export class Dropzone extends Container {
   // How far a tile's top-left corner may miss the station and still count,
   // before the grabbed shape's own overhang is added on top (see `accepts`).
@@ -20,27 +27,38 @@ export class Dropzone extends Container {
   static INSET = 9;
   static STUB_LENGTH = 9;
 
-  constructor({ size }) {
+  constructor({ size, height = size, portY = height / 2 }) {
     super();
-    this.size = size;
+
+    // Not `this.width` / `this.height`: those are Pixi's own bounds-derived
+    // accessors, and assigning to them rescales the container.
+    this.zoneWidth = size;
+    this.zoneHeight = height;
+    this.portY = portY;
 
     const { INSET, FILL_ALPHA, BORDER_ALPHA, BORDER_WIDTH, STUB_LENGTH } = Dropzone;
-    const inner = size - INSET * 2;
-    const midY = size / 2;
+    const near = INSET;
+    const far = size - INSET;
+    const open = height >= size; // a full-height station is closed all round
 
     const graphic = new Graphics()
-      .rect(INSET, INSET, inner, inner)
+      .rect(near, near, far - near, (open ? far : height) - near)
       .fill({ color: theme.line, alpha: FILL_ALPHA });
 
-    traceDashedRect(graphic, INSET, inner, Dropzone.DASH_LENGTH, Dropzone.DASH_GAP);
+    const bottom = open ? far : height;
+    traceDashedLine(graphic, near, near, far, near); // top
+    traceDashedLine(graphic, near, near, near, bottom); // left
+    traceDashedLine(graphic, far, near, far, bottom); // right
+    if (open) traceDashedLine(graphic, near, far, far, far); // bottom
+
     graphic.stroke({ width: BORDER_WIDTH, color: theme.line, alpha: BORDER_ALPHA });
 
     // Port stubs, matching where the machine's inlet and outlet will land.
     const stubs = new Graphics()
-      .moveTo(0, midY)
-      .lineTo(STUB_LENGTH, midY)
-      .moveTo(size - STUB_LENGTH, midY)
-      .lineTo(size, midY)
+      .moveTo(0, portY)
+      .lineTo(STUB_LENGTH, portY)
+      .moveTo(size - STUB_LENGTH, portY)
+      .lineTo(size, portY)
       .stroke({ width: 1.4, color: theme.line, alpha: BORDER_ALPHA });
 
     this.addChild(graphic, stubs);
@@ -84,18 +102,18 @@ function grabOverhang(tile) {
   return Math.max(-area.x, -area.y, 0);
 }
 
-// Pixi has no dashed stroke, so the border is built as a run of short segments
-// and stroked in one pass by the caller.
-function traceDashedRect(graphic, offset, size, dash, gap) {
-  const step = dash + gap;
-  const far = offset + size;
+// Pixi has no dashed stroke, so an edge is built as a run of short segments and
+// stroked in one pass by the caller. Taking each edge separately is what lets a
+// station leave one of them out.
+function traceDashedLine(graphic, x1, y1, x2, y2, dash = Dropzone.DASH_LENGTH, gap = Dropzone.DASH_GAP) {
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  if (length === 0) return;
 
-  for (let d = 0; d < size; d += step) {
-    const near = offset + d;
-    const back = far - d;
-    graphic.moveTo(near, offset).lineTo(Math.min(near + dash, far), offset);
-    graphic.moveTo(back, far).lineTo(Math.max(back - dash, offset), far);
-    graphic.moveTo(far, near).lineTo(far, Math.min(near + dash, far));
-    graphic.moveTo(offset, back).lineTo(offset, Math.max(back - dash, offset));
+  const ux = (x2 - x1) / length;
+  const uy = (y2 - y1) / length;
+
+  for (let d = 0; d < length; d += dash + gap) {
+    const end = Math.min(d + dash, length);
+    graphic.moveTo(x1 + ux * d, y1 + uy * d).lineTo(x1 + ux * end, y1 + uy * end);
   }
 }

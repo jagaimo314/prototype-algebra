@@ -1,7 +1,9 @@
 import { Container, Graphics } from 'pixi.js';
 
 export class Tile extends Container {
-  constructor(stage, { unitSize = 32, color = 0xe67e22 } = {}) {
+  constructor(stage, options = {}) {
+    const { unitSize = 32, color = 0xe67e22 } = options;
+
     super();
 
     if (!Tile.isPowerOfTwo(unitSize)) {
@@ -16,7 +18,11 @@ export class Tile extends Container {
     this.eventMode = 'static';
     this.cursor = 'grab';
 
-    this._visual = this._createVisual({ color });
+    // The whole option bag reaches _createVisual, not just the colour. A
+    // subclass's visual can need more than that — MachineTile's `legs` — and it
+    // has no other way in: _createVisual runs from this constructor, before any
+    // subclass field has been assigned.
+    this._visual = this._createVisual({ ...options, color });
     this.addChild(this._visual);
 
     this._onDragMove = this._onDragMove.bind(this);

@@ -1,0 +1,116 @@
+import { Container } from 'pixi.js';
+import { Crate } from './Crate.js';
+import { UnitTile } from './UnitTile.js';
+import { tween } from '../utils/animate.js';
+
+// What the conveyor actually carries: a row of crates and unit tiles standing
+// together on the deck, moved as one.
+//
+// This is "a value is a collection of tiles" put on a belt. The crates carry the
+// unknown and the unit tiles are worth one each, so `x + 3` is a crate and three
+// units, and `2x + 6` is two crates and six units — the row *is* the quantity,
+// read by adding its terms. Nothing here collapses it into a number.
+//
+// Like Ledger, this class knows nothing about arithmetic. It is told how many of
+// each to hold; what those counts *mean* belongs to the caller.
+//
+// Local origin is the **deck at the row's centre**, so a consist takes
+// `belt.cellCentre(i)` unmodified, exactly like a Crate or an OperatorStand. Its
+// members have different origins — a Crate is drawn up from its base, a Tile
+// down from its top-left — which is the whole reason laying out is done here
+// rather than at each call site.
+export class Consist extends Container {
+  static SETTLE_MS = 260;
+  static FADE_IN_MS = 200;
+
+  constructor(stage, { label = null } = {}) {
+    super();
+
+    this._stage = stage;
+    this.label = label;
+
+    // Crates first, then units, so the row reads the way the expression is
+    // written: the unknowns, then the ones.
+    this._crates = [];
+    this._units = [];
+  }
+
+  get members() {
+    return [...this._crates, ...this._units];
+  }
+
+  // Not `width`: that is Pixi's own bounds-derived accessor, and assigning to it
+  // rescales the container.
+  get consistWidth() {
+    return this._crates.length * Crate.WIDTH + this._units.length * UnitTile.SIZE;
+  }
+
+  // Reconciles the row to the counts asked for, then lays it out. Members that
+  // survive slide to their new places; new ones fade in where they belong.
+  setContents({ crates = 0, units = 0 } = {}, { animate = false } = {}) {
+    const arrivals = [];
+
+    while (this._crates.length < crates) arrivals.push(this._push(this._crates, this._makeCrate()));
+    while (this._crates.length > crates) this._discard(this._crates.pop());
+    while (this._units.length < units) arrivals.push(this._push(this._units, this._makeUnit()));
+    while (this._units.length > units) this._discard(this._units.pop());
+
+    return this._layOut({ animate, arrivals });
+  }
+
+  _push(into, member) {
+    into.push(member);
+    this.addChild(member);
+    return member;
+  }
+
+  _makeCrate() {
+    return new Crate({ label: this.label });
+  }
+
+  _makeUnit() {
+    const unit = new UnitTile(this._stage);
+    // Nothing on the belt is draggable — the only thing the player places is a
+    // machine.
+    unit.eventMode = 'none';
+    return unit;
+  }
+
+  _discard(member) {
+    if (!member || member.destroyed) return;
+    member.removeFromParent();
+    member.destroy({ children: true });
+  }
+
+  // A Crate stands on its own base and a Tile hangs from its top-left, so each
+  // kind gets its own vertical treatment against the same deck line at y = 0.
+  _layOut({ animate = false, arrivals = [] } = {}) {
+    let x = -this.consistWidth / 2;
+    const settling = [];
+
+    for (const crate of this._crates) {
+      settling.push(this._place(crate, x + Crate.WIDTH / 2, 0, { animate, arrivals }));
+      x += Crate.WIDTH;
+    }
+
+    for (const unit of this._units) {
+      settling.push(this._place(unit, x, -UnitTile.SIZE, { animate, arrivals }));
+      x += UnitTile.SIZE;
+    }
+
+    return Promise.all(settling);
+  }
+
+  _place(member, x, y, { animate, arrivals }) {
+    if (!animate || arrivals.includes(member)) {
+      member.position.set(x, y);
+
+      if (!arrivals.includes(member)) return Promise.resolve();
+
+      member.alpha = 0;
+      return tween(member, { alpha: 1 }, Consist.FADE_IN_MS);
+    }
+
+    return tween(member, { x, y }, Consist.SETTLE_MS);
+  }
+}

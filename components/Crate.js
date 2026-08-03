@@ -1,0 +1,106 @@
+import { Container, Graphics, Text } from 'pixi.js';
+import { theme } from '../theme.js';
+
+// The thing the conveyor carries: a framed crate with the value stencilled on
+// its face. It is the whole of the board's cargo now — one crate holds the
+// running value, where the earlier design spread a value across a row of tiles.
+//
+// It is **not** a `Tile`. Tile is the base for draggable objects and requires a
+// power-of-two `unitSize`; a crate is sized to stand inside a conveyor cell with
+// clearance either side, which is not a power of two and shouldn't be forced
+// into one. If crates ever become draggable, that argues for widening Tile
+// rather than shrinking the crate.
+//
+// Local origin is **bottom-centre**, so `crate.position.set(...belt.cellCentre(i))`
+// stands it in the cell with no offset arithmetic: the belt reports its deck at
+// y = 0 and the crate is drawn upward from its own base.
+export class Crate extends Container {
+  // Three quarters of the size it was drawn at first, and square. The height is
+  // what matters: a machine's inlet and outlet are cut to exactly this, so the
+  // crate reads as fitting the pipe it travels through. Change one and
+  // MachineDrawing.PORT_HEIGHT has to change with it.
+  static WIDTH = 42;
+  static HEIGHT = 42;
+
+  static FRAME_INSET = 5; // rails and corner posts stand this far in
+
+  static LABEL_FONT_SIZE = 10;
+  // Off-centre, in the clear triangle above the diagonal brace. A stencil sits
+  // where the boards leave room for it, not in the middle of the panel.
+  static LABEL_OFFSET = { x: -0.2, y: -0.67 }; // as fractions of width / height
+
+  static OUTLINE_WIDTH = 2.2;
+  static DETAIL_WIDTH = 1.3;
+
+  constructor({ label, width = Crate.WIDTH, height = Crate.HEIGHT } = {}) {
+    super();
+
+    this.crateWidth = width;
+    this.crateHeight = height;
+
+    this._drawBody();
+
+    this._label = new Text({ text: '', style: this._labelStyle(label) });
+    this._label.anchor.set(0.5);
+    this._label.position.set(width * Crate.LABEL_OFFSET.x, height * Crate.LABEL_OFFSET.y);
+    this.addChild(this._label);
+
+    this.setLabel(label);
+  }
+
+  // A symbol is set in italic and a number upright, the same distinction the
+  // ledger draws — so an unknown reads as an unknown wherever it appears.
+  _labelStyle(label) {
+    return {
+      fontFamily: 'Arial',
+      fontSize: Crate.LABEL_FONT_SIZE,
+      fontWeight: 'bold',
+      fontStyle: Crate.isSymbolic(label) ? 'italic' : 'normal',
+      fill: theme.line,
+    };
+  }
+
+  static isSymbolic(label) {
+    return label !== null && label !== undefined && Number.isNaN(Number(label));
+  }
+
+  setLabel(label) {
+    this.label = label;
+    this._label.text = label === null || label === undefined ? '' : `${label}`;
+    this._label.style.fontStyle = Crate.isSymbolic(label) ? 'italic' : 'normal';
+  }
+
+  _drawBody() {
+    const { FRAME_INSET: inset, OUTLINE_WIDTH, DETAIL_WIDTH } = Crate;
+    const w = this.crateWidth;
+    const h = this.crateHeight;
+
+    // Drawn up from the base: x spans ±w/2, y runs from -h at the lid to 0 at
+    // the deck.
+    const left = -w / 2;
+    const top = -h;
+
+    const panel = new Graphics().rect(left, top, w, h).fill(theme.sheet);
+    panel.rect(left, top, w, h).stroke({ width: OUTLINE_WIDTH, color: theme.line, join: 'round' });
+    this.addChild(panel);
+
+    const frame = new Graphics()
+      // top and bottom rails
+      .moveTo(left, top + inset)
+      .lineTo(left + w, top + inset)
+      .moveTo(left, -inset)
+      .lineTo(left + w, -inset)
+      // corner posts
+      .moveTo(left + inset, top)
+      .lineTo(left + inset, 0)
+      .moveTo(left + w - inset, top)
+      .lineTo(left + w - inset, 0)
+      // the diagonal brace, which is what makes it read as a crate rather than
+      // a box, and which the stencil has to stay clear of
+      .moveTo(left + inset, -inset)
+      .lineTo(left + w - inset, top + inset)
+      .stroke({ width: DETAIL_WIDTH, color: theme.line });
+
+    this.addChild(frame);
+  }
+}

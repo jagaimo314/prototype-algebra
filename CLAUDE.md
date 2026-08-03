@@ -8,17 +8,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npm run build` — production build
 - `npm run preview` — preview the production build
 
-There is no test suite, linter, or type checker configured in this project. There is no `vite.config.js` either, so `npm run build` only bundles `index.html`; the other two HTML entry points below are dev-server only. `.claude/launch.json` has `autoPort` enabled, so the dev server may land on a port other than 5173.
+There is no test suite, linter, or type checker configured in this project. There is no `vite.config.js` either, so `npm run build` only bundles `index.html`; the other three HTML entry points below are dev-server only. `.claude/launch.json` has `autoPort` enabled, so the dev server may land on a port other than 5173.
 
 ## Entry points
 
-Three separate pages, each with its own script, sharing the same component modules:
+Four separate pages, each with its own script, sharing the same component modules:
 
 | Page | Script | Purpose |
 | --- | --- | --- |
 | `index.html` | `main.js` | The game — a fixed-size board with one machine station, playing the levels in `puzzles.js`. |
 | `sandbox.html` | `sandbox.js` | Free play on a plain grid with a row of every tile type. Tiles snap anywhere; no goal, no station, no board framing. |
 | `animation-test.html` | `animation-test.js` | Two side-by-side machine rigs (`+3` and `×3`) with Reset buttons, for iterating on a machination animation without dragging tiles through the whole game. |
+| `game.html` | `game.js` | **The board.** One conveyor, a crate standing in the first cell, open cells a machine can be dropped straight into, and a ledger of what has been placed. Machines are placed and the record fills; the belt itself does not move yet. |
 
 The two harnesses have diverged from the game on purpose: `sandbox.js` is where mechanics get tried out loose, `main.js` is where the composed board lives. Wiring a new component into `sandbox.js` first is still the cheapest way to see it.
 
@@ -96,6 +97,7 @@ Two consequences worth knowing:
 There is exactly one legal position on the sheet:
 
 - **`Dropzone`** (`components/Dropzone.js`) draws an unoccupied station — a dashed outline of what fits, with port stubs where a machine's inlet and outlet will land. It is a *target*, never a parent: it only reports whether a dropped tile landed close enough.
+  - A station is **not necessarily square**. `game.js` gives it `height` and `portY` so it runs from the machine's top down to the deck and stops, with the bottom edge left open — everything below that is inside the belt, and an open outline reads as a gap in the run rather than a box buried in it. Omit both and you get the old full-height square with its stubs at the midpoint, which is what `main.js` still wants.
 - `accepts(tile)` is true when the tile's top-left lands within `Dropzone.FORGIVENESS` (32px) of the station's own on both axes, **plus however far the grabbed shape overhangs the tile** — read off the tile's `hitArea`, which `MachineTile.attachCard` sets to the card's full bounds. A machine still in the tray is a 128px drawing on a 168px card, so its reach works out to 52px; once the card is shed the overhang goes to zero on its own. Measuring only the drawing inside the card asked for a precision the board never advertised.
 - On `tiledragend`, `main.js` either snaps the machine exactly into the station and commits it, or tweens it back to its card. Accepted machines get `eventMode = 'none'` — dragging one back out mid-animation would strand the sequence.
 - The input `UnitTile` sits flush against the station's left edge, **centred on the port line**, which is exactly what `isAdjacentToLeft` tests for. So the moment a machine lands, the pair is already adjacent and the pipeline fires. The input is **not draggable**; the only thing the player places is a machine.
@@ -118,7 +120,9 @@ Once the stage is scaled, an unrounded `toGlobal`/`toLocal` round-trip comes bac
   - **`UnitTile`** — 32px, the carrier. Unlabelled; the `Legend` says what it's worth.
   - **`ValueTile`** — 32px, carrying an explicit numeric `value` as a text label. Only used in `sandbox.js` and `animation-test.js`.
   - **`VariableTile`** — a `ValueTile` whose `value` is a symbol (`'x'`) rather than a number, drawn hollow: paper fill, coloured outline. The symbol travels in `value` specifically so it survives `MultiplicationWindow`'s `new tile.constructor(stage, { color, value })`. Its `_paintVisual` puts the tile's colour in the *stroke*, so `setColor` still lands somewhere visible.
-  - **`MachineTile`** — **128px** (`MachineTile.SIZE`). Line art is illegible at 64 — the hopper and hatching vanish — and 128 is still a power of two. Its visual is a `contentLayer` (for a passing carrier) with a `MachineDrawing` on top.
+  - **`MachineTile`** — **128px** (`MachineTile.SIZE`). Line art is illegible at 64 — the hopper and hatching vanish — and 128 is still a power of two. Its visual is a `contentLayer` (for a passing carrier) with a `MachineDrawing` on top. `MachineTile.portOffset()` reads the port line off the drawing rather than assuming half the tile, and `new MachineTile(stage, { legs: false })` is the belt-mounted variant.
+
+`Tile`'s constructor passes its **whole option bag** to `_createVisual`, not just `color`. A subclass's visual can need more than a colour — `MachineTile`'s `legs` — and it has no other way in, because `_createVisual` runs from `Tile`'s constructor before any subclass field has been assigned.
 
 `Tile`'s stroke colour is deliberately left at `0x2c3e50` rather than themed, because `Panel` builds its slots from `UnitTile`s and the panel is meant to stay pixel-identical. If you theme that stroke, the panel changes with it.
 
@@ -180,6 +184,40 @@ Both order their exits **LIFO** (last created leads, original leaves last) via `
 - **The verdict is the row's colour** — `theme.correct` or `theme.incorrect` washed over the output, held for `VERDICT_HOLD_MS`. Green advances (wrapping at the end of the list), red deals the same level again. That's the whole feedback channel, in keeping with "almost no words".
 - **`clearLevel` goes through `discard`, which tolerates being told twice.** It has to: `AdditionWindow` returns the original input as part of its row, while `MultiplicationWindow` destroys that same tile along with itself as the stamping template.
 
+### The conveyor board
+
+**This is the game.** `game.js` composes it, and the mode is **building a chain of operations and running a crate through it** — later, solving for an unknown by reversing the drive and inverting each operation as the crate reaches it.
+
+There is no separate place to compose a chain. **The cells of the run are the stations**: a machine is dragged out of the tray on the table and dropped straight into an empty cell. What the player builds is the thing that runs.
+
+- **`ConveyorBelt`** (`components/ConveyorBelt.js`) — a chain-and-flight conveyor with a barrel at each end. Length is **variable and expressed in cells**, not pixels: `new ConveyorBelt({ cells: 5 })`. Its local origin is the left barrel's axis **at deck level**, so `cellCentre(i)` returns a standing place with `y = 0` and cargo needs no vertical offset.
+  - The flights are the point. They divide the run into cells of a fixed pitch, so a crate is *in* a cell rather than somewhere along a surface — position can be counted instead of measured. A flight stands at every boundary, `0..cells`, including one over each end barrel.
+  - **It has no supports.** The run is drawn as a floating elevation, and so is everything else on the sheet — there is no ground line anywhere on this board. Machines stand *in* the run rather than beside it, and legs below the frame competed with the thing the player is looking at.
+  - **`layout.js` passes `cellPitch: 128`, not the class default of 64.** A cell has to be exactly one machine wide, or a 128px machine straddles two cells and a flight runs straight through its operator plate. That is also what makes one cell one operation one ledger row.
+  - **`ConveyorBelt.SEAM_GAP` is why two belts don't touch.** Butting them together puts the two end flights only `2 × OUTER_RADIUS` apart — a visibly short cell at the join. Standing them `SEAM_GAP` apart keeps every cell the same width, and that gap is exactly the span a transfer plate has to bridge. Nothing uses this now — at a 128 pitch a second belt doesn't fit the sheet — but anything that ever lines belts up must.
+  - The band is a **true ring** — the loop's interior shows the stringer and rollers through it, so filling the middle would erase the frame. Pixi has no hole fill, so it is built from two straight runs plus a sampled half-ring polygon at each end.
+  - `direction` only turns the rotation arrows around. Nothing else about a conveyor changes when it runs the other way, which is the whole reason the inverse is cheap to draw.
+- **`Crate`** (`components/Crate.js`) — the cargo, with its value stencilled on the face. **42 × 42.** Local origin is **bottom-centre**, so `crate.position.set(...belt.cellCentre(i))` stands it in a cell with no arithmetic. **It is not a `Tile`**: `Tile` requires a power-of-two `unitSize` and 42 is not one. If crates ever need dragging, widen `Tile` rather than shrinking the crate.
+  - **`Crate.HEIGHT` and `MachineDrawing.PORT_HEIGHT` are the same number by intent** — a machine's mouth is cut to the cargo, so a crate reads as fitting the pipe it travels through. Change one and change the other.
+- **`Consist`** (`components/Consist.js`) — what the belt actually carries: a row of crates and unit tiles standing together on the deck and moved as one. This is "a value is a collection of tiles" put on a belt — crates carry the unknown, units are worth one each, so `x + 3` is a crate and three units and `2x + 6` is two crates and six units. Like `Ledger` it knows **nothing about arithmetic**: it is told counts, and what they mean belongs to the caller. Local origin is the deck at the row's centre, so it takes `belt.cellCentre(i)` unmodified; laying out happens inside because its members have opposite origins (a `Crate` is drawn up from its base, a `Tile` down from its top-left).
+- **`DriveLever`** (`components/DriveLever.js`) — the control that starts the run, bottom-left of the sheet. A lever rather than a button because **the board carries no words**: the shape says what it does, a thrown lever stays visibly thrown, and the reverse position is the same part moved the other way. Emits `driverthrown`. The arm is authored pointing straight up and rotated, so a position is an angle and nothing is redrawn to move it.
+- **Placing a machine in a cell** is one subtraction, in `game.js`:
+
+  ```js
+  const MACHINE_TOP = BELT.deckY - Crate.HEIGHT / 2 - MachineTile.portOffset();
+  ```
+
+  A machine's port line always sits at half its own height (`MachineDrawing.PORT_Y` is the midpoint of the NOMINAL box), and a crate's centre always sits at half its own height above the deck. So the inlet lands on the crate's centreline **by construction** — no per-machine offset, and it still holds if either part is resized. Don't hardcode the resulting number.
+  - **A belt-mounted machine is drawn with `legs: false`.** At that height its feet would land inside the conveyor loop, on top of the idlers. Without them the body stops two pixels below the deck, where the chain band covers it, and the machine reads as mounted *into* the run.
+  - **Machines and stations go onto the sheet before the belt**, in their own `runLayer`, so the band passes in front of whatever sits below the deck — the same draw order a stand's post used.
+- **`OperatorStand`** (`components/OperatorStand.js`) — **not on the board any more.** A stand and a placed machine are the same thing standing in the same cell, so the machine won. The file stays because `turn()`, the hatch-swap and `offered` are the inverse mechanic, and they have to **migrate onto `MachineTile`'s own operator plate** rather than disappear with the drawing that carried them. That is the next thing to build.
+- **`TransferPlate`** (`components/TransferPlate.js`) — the dead plate bridging two belts, spanning **barrel axis to barrel axis**, which with `SEAM_GAP` works out to exactly one cell pitch. Off the board with the second belt; left in place in case a longer run ever has to be drawn in two pieces.
+- **`Ledger`** (`components/Ledger.js`) — a ruled table of rows and columns, borrowing the sheet's own revision-block convention rather than inventing a panel. It knows nothing about arithmetic; what the rows mean belongs to the caller. Two structural options carry meaning a caller can't add afterwards: `header` reserves a band for marks describing the columns (the direction arrows), and `footing` rules the last row off with a double line the way an account separates its total.
+
+**The run.** Throwing the lever walks the `Consist` down the belt a cell at a time; every machine it meets acts on it as it passes, so the order the player put the machines in *is* the order the operations happen — the belt is the sequence. `game.js` owns the arithmetic as a `{ crates, units }` pair: `+n` adds `n` units whatever arrived, `×n` copies the whole collection, unknowns and ones alike. There is no coefficient anywhere, because two crates side by side already **are** `2x`.
+
+**This mode keeps the collection model rather than departing from it** — the earlier "one crate carrying a number" sketch is gone. That has a cost the drawing cannot hide: **a collection outgrows its cell almost immediately.** `x + 3` is 138px against a 128 pitch, and `2x + 6` is 276px — over two cells wide, and wide enough to hang off the end of a five-cell run. See the rough edges.
+
 ### Goal panel
 
 **`Panel`** (`components/Panel.js`) is a column of empty `UnitTile` slots sized to `goalCount`, with `getSlotPosition(i)` / `getOverflowPosition(i)` and an `evaluate(tiles)` that colors by tile count.
@@ -215,5 +253,11 @@ Deliberate prototype-stage gaps, listed so they aren't mistaken for bugs to fix 
 - **One machine, one station.** Chaining machines into an expression is the next design problem, not an oversight. It's also why `puzzles.js` is limited to a single operation even though `math` is a string that could carry more — and it's the point at which "factory" becomes a word worth using again (see "Naming: a machine is not a factory").
 - **The machination windows' internals are still unthemed.** The extruder pipe, claw and arm are hardcoded greys and read as foreign against paper. The bubble and belt are themed; the mechanism inside is not.
 - **The sheet is mostly empty.** 29 × 14 cells with a single station on it.
+- **A collection outgrows the run.** This is the biggest open problem on the board. A row grows by 32px per unit and multiplies wholesale, so `2x + 6` is already 276px against a 128 cell and a third machine pushes it off the end of the belt. Nothing clamps, wraps or scrolls it. Either the belt scrolls under a stationary consist, or a full cell collapses into something denser, or cargo stops being drawn one tile at a time past some count — undecided.
+- **No machination window on the conveyor.** `applyMachine` takes `showMachinationWindow` (default true, and every existing caller wants it), but the conveyor run doesn't go through `applyMachine` at all: the windows are written around a single `Tile` — `unitTile.unitSize`, `new tile.constructor(...)` — and a `Consist` is a collection whose head is a `Crate`, which is not a `Tile`. Routing a collection through the bubble means teaching `MachinationsWindow` to take a row rather than a tile.
+- **No verdict.** The run reaches the exit cell and stops. Nothing states a goal, nothing grades the row.
+- **Turn-to-invert doesn't exist yet.** It is the solving move and the whole of chapters 3–5, and it is blocked on migrating `OperatorStand`'s two-faced plate onto `MachineTile` (see above).
+- **A placed machine is committed.** `eventMode` goes to `'none'` and it can't be pulled back out, so a chain can't be rearranged — which is most of the point of composing in place. Taking one back means reparenting from `runLayer` to the stage, the `toGlobal`/`toLocal` pattern used elsewhere.
+- **Five cells is three operations.** Input, three stations, exit. A chapter wanting four operations needs a sixth cell, and at a 128 pitch the belt is already near the sheet's width — so either the ledger moves off the right edge or the pitch comes back down, which would undo the one-cell-one-operation coupling.
 - `ValueTile`'s non-text ("visual") representation mode is a TODO, not implemented.
 - **`node_modules` is tracked in git** — it came in with the initial commit and has not been cleaned up.

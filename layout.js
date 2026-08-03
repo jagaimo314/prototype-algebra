@@ -32,3 +32,38 @@ export const CARD = { y: 596, width: 168, height: 168, gap: 32 };
 
 // Gap between the sheet's right edge and the output panel.
 export const PANEL_GAP = 40;
+
+// ------------------------------------------------------- the conveyor board
+//
+// game.js draws the game itself: one conveyor, a crate standing in a cell, open
+// cells a machine can be dropped into, and a ledger of what has been placed.
+// These positions are **sheet-local** — the belt and the ledger are children of
+// the sheet, the way the legend is, so they travel with the paper.
+//
+// The sheet's drawing area runs from (margin, topMargin) to (width - margin,
+// height - margin): 32..960 across and 48..496 down.
+
+// One belt, and the pitch is a machine's own width rather than the class's 64.
+// That is what makes a cell one operation: at 64 a 128px machine straddles two
+// cells and a flight runs straight through its operator plate. The cost is
+// length — 5 * 128 + 44 = 684 wide — which is why there is one belt here and not
+// two, and why the transfer plate is off this board.
+export const BELT = {
+  x: 40,
+  deckY: 288,
+  cells: 5,
+  cellPitch: 128,
+};
+
+// Which cell the crate stands in, and which are open for a machine. The run
+// reads left to right: the input, three operations, and an exit the output
+// leaves by.
+export const CRATE_CELL = 0;
+export const STATION_CELLS = [1, 2, 3];
+
+export const LEDGER = { x: 790, y: 200 };
+
+// The drive lever, bottom-left of the sheet and clear of the run above it. The
+// position is the plate's base at the pivot's centreline, so the lever stands on
+// this point the way a crate stands in a cell.
+export const LEVER = { x: 70, y: 470 };

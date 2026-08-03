@@ -16,24 +16,35 @@ export class MachineTile extends Tile {
 
   static SHED_DURATION_MS = 180;
 
-  constructor(stage) {
-    super(stage, { unitSize: MachineTile.SIZE });
+  // `legs: false` for a machine that will stand in a conveyor cell — see
+  // MachineDrawing. It travels through Tile's option bag because _createVisual
+  // runs before this constructor's own body does.
+  constructor(stage, { legs = true } = {}) {
+    super(stage, { unitSize: MachineTile.SIZE, legs });
     this.machineFunction = null;
     this.magazine = null;
     this.card = null;
+  }
+
+  // Where a carrier travels through this machine, measured down from the tile's
+  // own top-left. The drawing authors its port line at the midpoint of the
+  // NOMINAL box, so this is half the tile — but reading it off the drawing keeps
+  // the two from drifting apart if that ever changes.
+  static portOffset(size = MachineTile.SIZE) {
+    return (MachineDrawing.portLine() * size) / MachineDrawing.NOMINAL;
   }
 
   // Two layers: a content layer for whatever Tile is passing through, then the
   // machine drawn on top of it. The drawing's paper-coloured fills are what
   // conceal a carrier once it has travelled inside the body, which is why the
   // sprite's old back/front split is no longer needed.
-  _createVisual() {
+  _createVisual({ legs = true } = {}) {
     const layers = new Container();
 
     this.contentLayer = new Container();
     layers.addChild(this.contentLayer);
 
-    layers.addChild(new MachineDrawing({ size: this.unitSize }));
+    layers.addChild(new MachineDrawing({ size: this.unitSize, legs }));
 
     return layers;
   }

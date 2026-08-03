@@ -9,13 +9,27 @@ import { theme } from '../theme.js';
 // caller asks for, so the proportions hold at any tile size. Paper-coloured
 // fills are load-bearing — they're what hides a carrier that has travelled
 // inside the machine.
+//
+// `legs: false` draws the machine without its legs and feet, for one standing in
+// a conveyor cell. A machine is placed so its port line lands on the crate's
+// centreline, which puts everything below the body two pixels under the deck —
+// so the legs would be inside the conveyor loop, on top of the idlers. Left off,
+// the body simply stops at the deck and the chain band closes over it, and the
+// machine reads as mounted into the run rather than standing beside it.
 export class MachineDrawing extends Container {
   static NOMINAL = 128;
 
   // Authored geometry, all in NOMINAL units.
   static PORT_Y = 64; // the line a carrier travels along
-  static INLET = { x: 4, y: 56, width: 24, height: 16 };
-  static OUTLET = { x: 100, y: 56, width: 24, height: 16 };
+
+  // The mouth is cut to the cargo: exactly a Crate tall, so a crate reads as
+  // fitting the pipe rather than rattling around in it. NOMINAL units are
+  // pixels only while a machine is drawn at NOMINAL size, which MachineTile.SIZE
+  // is — if that ever changes, this has to be derived rather than declared.
+  static PORT_HEIGHT = 42;
+
+  static INLET = { x: 4, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };
+  static OUTLET = { x: 100, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };
   static FLANGE_INSET = 2; // how far the flange sits back from the open end
   static FLANGE_OVERHANG = 4; // how far it stands proud of the stub
   static BODY = { x: 28, y: 28, width: 72, height: 64 };
@@ -33,10 +47,10 @@ export class MachineDrawing extends Container {
   static DETAIL_WIDTH = 1.4;
   static HAIRLINE_WIDTH = 0.9;
 
-  constructor({ size = MachineDrawing.NOMINAL } = {}) {
+  constructor({ size = MachineDrawing.NOMINAL, legs = true } = {}) {
     super();
     this.scale.set(size / MachineDrawing.NOMINAL);
-    this._draw();
+    this._draw({ legs });
   }
 
   // Where the operator plate's centre sits, in NOMINAL units — MachineTile
@@ -54,7 +68,14 @@ export class MachineDrawing extends Container {
     return OUTLET.x + OUTLET.width;
   }
 
-  _draw() {
+  // Where a carrier travels through the machine, in NOMINAL units. It is the
+  // one thing a caller needs to line a machine up with something outside it —
+  // see the placement rule in game.js.
+  static portLine() {
+    return MachineDrawing.PORT_Y;
+  }
+
+  _draw({ legs: drawLegs = true } = {}) {
     const { BODY, PLATE, OUTLINE_WIDTH, DETAIL_WIDTH } = MachineDrawing;
     const paper = theme.sheet;
     const ink = theme.line;
@@ -84,12 +105,14 @@ export class MachineDrawing extends Container {
     this.addChild(stubs);
 
     // --- legs and feet ---
-    const legs = new Graphics();
-    for (const x of [36, 44, 84, 92]) legs.moveTo(x, 92).lineTo(x, 112);
-    legs.stroke({ width: DETAIL_WIDTH, color: ink });
-    legs.rect(30, 112, 20, 5).rect(78, 112, 20, 5).fill(paper);
-    legs.rect(30, 112, 20, 5).rect(78, 112, 20, 5).stroke({ width: DETAIL_WIDTH, color: ink });
-    this.addChild(legs);
+    if (drawLegs) {
+      const legs = new Graphics();
+      for (const x of [36, 44, 84, 92]) legs.moveTo(x, 92).lineTo(x, 112);
+      legs.stroke({ width: DETAIL_WIDTH, color: ink });
+      legs.rect(30, 112, 20, 5).rect(78, 112, 20, 5).fill(paper);
+      legs.rect(30, 112, 20, 5).rect(78, 112, 20, 5).stroke({ width: DETAIL_WIDTH, color: ink });
+      this.addChild(legs);
+    }
 
     // --- hopper ---
     const hopperPoints = [48, 6, 80, 6, 80, 12, 88, 28, 40, 28, 48, 12];
