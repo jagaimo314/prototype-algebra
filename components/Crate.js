@@ -6,22 +6,24 @@ import { theme } from '../theme.js';
 // its face. It is the whole of the board's cargo now — one crate holds the
 // running value, where the earlier design spread a value across a row of tiles.
 //
-// It is **not** a `Tile`. Tile is the base for draggable objects and requires a
-// power-of-two `unitSize`; a crate is sized to stand inside a conveyor cell with
-// clearance either side, which is not a power of two and shouldn't be forced
-// into one. If crates ever become draggable, that argues for widening Tile
-// rather than shrinking the crate.
+// It is **not** a `Tile`, because nothing on the belt is draggable — the only
+// thing the player places is a machine. (It used to be excluded on the grounds
+// that `Tile` demanded a power-of-two `unitSize`; that constraint is gone, so if
+// crates ever do need dragging, subclassing Tile is now open.)
 //
 // Local origin is **bottom-centre**, so `crate.position.set(...belt.cellCentre(i))`
 // stands it in the cell with no offset arithmetic: the belt reports its deck at
 // y = 0 and the crate is drawn upward from its own base.
 export class Crate extends Container {
-  // Three quarters of the size it was drawn at first, and square. The height is
-  // what matters: a machine's inlet and outlet are cut to exactly this, so the
-  // crate reads as fitting the pipe it travels through. Change one and
-  // MachineDrawing.PORT_HEIGHT has to change with it.
-  static WIDTH = 42;
-  static HEIGHT = 42;
+  // Square, and sized to stand in a conveyor cell with clearance either side.
+  // The height is the load-bearing half: a machine's inlet and outlet are cut to
+  // exactly this, so the crate reads as fitting the pipe it travels through.
+  //
+  // **This is the authority and MachineDrawing.PORT_HEIGHT follows it**, so
+  // changing it here is the whole change — the mouth is derived. It came down
+  // from 42 with the machine, which went to 96 to fit more operations on a run.
+  static WIDTH = 32;
+  static HEIGHT = 32;
 
   static FRAME_INSET = 5; // rails and corner posts stand this far in
 

@@ -2,12 +2,17 @@ import { Container, Rectangle } from 'pixi.js';
 import { Tile } from './Tile.js';
 import { MachineDrawing } from './MachineDrawing.js';
 import { Magazine } from './Magazine.js';
+import { Operand } from './Operand.js';
 import { tween } from '../utils/animate.js';
 
 export class MachineTile extends Tile {
   // Line art needs room — a hopper, legs and body hatching are illegible at 64.
-  // Still a power of two, so Tile's constructor check is satisfied.
-  static SIZE = 128;
+  // 96 is the floor that still reads, and it is what sets the conveyor's cell
+  // pitch: a cell is exactly one machine wide, so the shorter the machine the
+  // more operations fit on a run. Not a power of two, which Tile no longer asks
+  // for. Read off the drawing so the mouth, which is derived from the same
+  // number, cannot drift from it.
+  static SIZE = MachineDrawing.RUN_SIZE;
 
   // How many charges the machine's magazine can be loaded with. The tube only
   // has the body's inner height to stand in, so this is a drawing limit, not a
@@ -16,14 +21,34 @@ export class MachineTile extends Tile {
 
   static SHED_DURATION_MS = 180;
 
+  // How far a spent machine fades. It has done its work and cannot run again, so
+  // it drops back into the drawing rather than leaving — what it did is still
+  // part of the expression and has to stay legible.
+  static SPENT_ALPHA = 0.3;
+  static SPEND_DURATION_MS = 260;
+
+  // Where the operand block stands: centred over the tile, its base just clear of
+  // the machine's top edge, so the boxes read as sitting *in* the hopper's mouth.
+  static OPERAND_LIFT = 4;
+
   // `legs: false` for a machine that will stand in a conveyor cell — see
   // MachineDrawing. It travels through Tile's option bag because _createVisual
   // runs before this constructor's own body does.
-  constructor(stage, { legs = true } = {}) {
+  //
+  // `operand: true` draws the machine's number as a block of outline boxes above
+  // the hopper instead of loading a Magazine with it. The two are alternatives,
+  // not layers: a magazine says "this many firings left", an operand says "this
+  // is the value I am holding", and only the second can be reached into by the
+  // machine downstream. The conveyor board wants the operand; main.js and
+  // animation-test.js still want the magazine.
+  constructor(stage, { legs = true, operand = false } = {}) {
     super(stage, { unitSize: MachineTile.SIZE, legs });
     this.machineFunction = null;
     this.magazine = null;
+    this.operand = null;
     this.card = null;
+
+    this._showsOperand = operand;
   }
 
   // Where a carrier travels through this machine, measured down from the tile's
@@ -52,9 +77,16 @@ export class MachineTile extends Tile {
   addMachineFunction(machineFunction) {
     const charges = machineFunction.number;
 
-    if (!Number.isInteger(charges) || charges < 1 || charges > MachineTile.MAX_CHARGES) {
+    // The magazine's ten slots are a drawing limit — the tube only has the body's
+    // inner height to stand in. An operand has no such ceiling: it is a value,
+    // and a fold can push it past ten (`+3` under a `×4` is twelve). The boxes go
+    // short in that case rather than the machine refusing to exist, so only the
+    // magazine path enforces the cap.
+    const capped = this._showsOperand ? Infinity : MachineTile.MAX_CHARGES;
+
+    if (!Number.isInteger(charges) || charges < 1 || charges > capped) {
       throw new Error(
-        `MachineTile can only draw 1 to ${MachineTile.MAX_CHARGES} charges, got ${charges}`,
+        `MachineTile can only draw 1 to ${capped} charges, got ${charges}`,
       );
     }
 
@@ -69,6 +101,15 @@ export class MachineTile extends Tile {
     machineFunction.y = centre.y * ratio;
     this.addChild(machineFunction);
 
+    if (this._showsOperand) {
+      // Above the hopper, in tile-local pixels rather than NOMINAL units — the
+      // block is its own drawing at its own scale, not part of the machine's.
+      this.operand = new Operand(charges);
+      this.operand.position.set(this.unitSize / 2, -MachineTile.OPERAND_LIFT);
+      this.addChild(this.operand);
+      return;
+    }
+
     // The machine's number is also how many times it can fire, so the magazine
     // is loaded to it: one slug per charge, standing on the body's flank.
     // Added after the drawing so it reads as fixed to the machine's face.
@@ -82,6 +123,21 @@ export class MachineTile extends Tile {
     this.magazine.scale.set(ratio);
     this.magazine.position.set(x * ratio, (floor - this.magazine.tubeHeight) * ratio);
     this.addChild(this.magazine);
+  }
+
+  // The machine downstream reached back and multiplied what this one is holding.
+  // Plate and boxes are two views of one number, so they move together — letting
+  // them drift is how a board ends up saying `+3` while adding six.
+  setNumber(number) {
+    this.machineFunction?.setNumber(number);
+    this.operand?.setCount(number);
+  }
+
+  // Spent: it has run and will not run again. Alpha rather than a colour wash,
+  // so it recedes without joining the correct/incorrect vocabulary — a machine
+  // that has done its job is not a verdict on anything.
+  spend() {
+    return tween(this, { alpha: MachineTile.SPENT_ALPHA }, MachineTile.SPEND_DURATION_MS);
   }
 
   // A run spends everything the machine was loaded with, so once applyMachine

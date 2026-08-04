@@ -13,17 +13,16 @@ import { theme } from '../theme.js';
 // which is what makes it obvious that it is the thing to touch. No arrow, no
 // glow, no caption: it simply does not belong to the room.
 //
-// A Tile. Tile requires a power-of-two `unitSize` and throws otherwise — which
-// is why Crate is not a Tile — and `SIZE` satisfies it, so subclassing buys the
-// stage-level drag-follow that already handles the scaled board correctly.
+// A Tile, for the stage-level drag-follow that already handles the scaled board
+// correctly.
 //
 // Emits `dockettapped` when it is clicked and `tiledragend` when it is dragged
 // and dropped. Never both: see `_onDragEnd`.
 export class Docket extends Tile {
-  // 128, and a power of two, so Tile's constructor check is satisfied. The same
-  // size a MachineTile is, and for the same reason: a ruled border and a run
-  // drawn inside it need room before they read as a drawing rather than as a
-  // pale rectangle.
+  // A ruled border and a run drawn inside it need room before they read as a
+  // drawing rather than as a pale rectangle, and 128 is where that lands. It
+  // used to be justified as "the same size a MachineTile is"; machines are 96
+  // now and this is unchanged, because the two were never the same requirement.
   static SIZE = 128;
 
   // How far the pointer may travel between press and release and still count as

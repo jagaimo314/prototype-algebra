@@ -298,7 +298,26 @@ export class ConveyorBelt extends Container {
 
   _drawBarrels() {
     for (const x of [this.tailX, this.headX]) this.addChild(this._barrel(x));
-    this.addChild(this._rotationArrow(this.tailX));
+
+    // Held so the run can turn it around without redrawing the belt.
+    this._arrow = this._rotationArrow(this.tailX);
+    this.addChild(this._arrow);
+  }
+
+  // Turn the run around. Only the rotation arrow changes, which is the whole
+  // reason the inverse is cheap — but it has to change, because a segment handing
+  // an operand back upstream is genuinely running the other way and a still
+  // drawing has no other way to say so.
+  setDirection(direction) {
+    const next = Math.sign(direction) || 1;
+    if (next === this.direction) return;
+
+    this.direction = next;
+
+    this.removeChild(this._arrow);
+    this._arrow.destroy({ children: true });
+    this._arrow = this._rotationArrow(this.tailX);
+    this.addChild(this._arrow);
   }
 
   _barrel(cx) {

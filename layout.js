@@ -1,6 +1,13 @@
+import { MachineTile } from './components/MachineTile.js';
+
 // Every position in the game is expressed against a fixed logical board of this
 // size. main.js scales the whole stage to fit the window rather than reflowing,
 // so these numbers never change at runtime.
+//
+// This file is otherwise plain data, and the one import above is deliberate: the
+// conveyor's cell pitch **is** a machine's width, and writing 96 here instead
+// would be two literals that have to be kept in step by hand. Nothing it pulls
+// in imports this file back, so the dependency runs one way only.
 export const BOARD = { width: 1280, height: 800 };
 
 export const GRID_UNIT_SIZE = 32;
@@ -44,21 +51,22 @@ export const PANEL_GAP = 40;
 // height - margin): 32..960 across and 48..496 down.
 
 // One belt, and the pitch is a machine's own width rather than the class's 64.
-// That is what makes a cell one operation: at 64 a 128px machine straddles two
-// cells and a flight runs straight through its operator plate.
+// That is what makes a cell one operation: at a shorter pitch a machine
+// straddles two cells and a flight runs straight through its operator plate.
+// **The pitch is read off MachineTile, not written down here** — the machine
+// came down from 128 to 96 to fit more operations on a run, and the belt has to
+// follow it or the coupling is a comment rather than a fact.
 //
 // **The length depends on whether the ledger is on the sheet.** A belt is
-// `cells * cellPitch + 44` wide and the sheet's drawing area is 928, so from
-// x = 40 there is room for six cells (852) and not seven (980). The ledger takes
-// the right-hand column, and that column is worth exactly one cell at this
-// pitch — so a board without a ledger is a board with one more operation on it.
-// That is the sixth cell "five cells is three operations" was asking for.
+// `cells * cellPitch + 44` wide, and from x = 40 the sheet's drawing area leaves
+// 920 — so at 96 there is room for nine cells (908) and not ten. The ledger takes
+// the right-hand column, which stops the run at x = 780 and costs it two cells.
 export const BELT = {
   x: 40,
   deckY: 288,
-  cellPitch: 128,
-  cells: 5, // with the ledger:    input + 3 operations + exit
-  cellsWithoutLedger: 6, //        input + 4 operations + exit
+  cellPitch: MachineTile.SIZE,
+  cells: 7, // with the ledger:    input + 5 operations + exit
+  cellsWithoutLedger: 9, //        input + 7 operations + exit
 };
 
 // Which cell the consist stands in to start. Everything between it and the last

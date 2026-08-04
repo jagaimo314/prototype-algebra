@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { Crate } from './Crate.js';
 import { theme } from '../theme.js';
 
 // The machine, drawn as patent-style line art rather than a sprite: hopper,
@@ -22,11 +23,21 @@ export class MachineDrawing extends Container {
   // Authored geometry, all in NOMINAL units.
   static PORT_Y = 64; // the line a carrier travels along
 
-  // The mouth is cut to the cargo: exactly a Crate tall, so a crate reads as
-  // fitting the pipe rather than rattling around in it. NOMINAL units are
-  // pixels only while a machine is drawn at NOMINAL size, which MachineTile.SIZE
-  // is — if that ever changes, this has to be derived rather than declared.
-  static PORT_HEIGHT = 42;
+  // The size a machine is drawn at when it stands in a conveyor cell, and so the
+  // conveyor's cell pitch. It lives here rather than on MachineTile because
+  // MachineTile imports this file and the dependency can only run one way;
+  // `MachineTile.SIZE` reads it back off this.
+  static RUN_SIZE = 96;
+
+  // The mouth is cut to the cargo: exactly a Crate tall on the sheet, so a crate
+  // reads as fitting the pipe rather than rattling around in it.
+  //
+  // **Derived, not declared.** NOMINAL units are pixels only while a machine is
+  // drawn at NOMINAL size, and one standing in the run is drawn at RUN_SIZE — so
+  // authoring the mouth at Crate.HEIGHT would come out three quarters of a crate
+  // tall. Scaling up by the reciprocal is what makes the fit survive either part
+  // being resized.
+  static PORT_HEIGHT = (Crate.HEIGHT * this.NOMINAL) / this.RUN_SIZE;
 
   static INLET = { x: 4, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };
   static OUTLET = { x: 100, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };

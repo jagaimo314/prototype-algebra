@@ -13,7 +13,9 @@ import { Ledger } from '../components/Ledger.js';
 import { SheetPin } from '../components/SheetPin.js';
 import { RequestBubble } from '../components/RequestBubble.js';
 import { UnitTile } from '../components/UnitTile.js';
+import { Operand } from '../components/Operand.js';
 import { tween } from '../utils/animate.js';
+import { nextOperation, foldedNumber } from '../utils/precedence.js';
 import {
   BOARD,
   GRID_UNIT_SIZE,
@@ -50,6 +52,14 @@ export class SchematicScene extends Container {
   static DWELL_MS = 320;
 
   static RETURN_DURATION_MS = 260;
+
+  // A fold: the boxes leaving one machine, arriving at the next, and coming back
+  // multiplied. Slower than a cell of travel because it is the part of the run
+  // that has to be *read* — it is the whole of why the order came out the way it
+  // did.
+  static FOLD_TRAVEL_MS = 520;
+  static FOLD_STAGGER_MS = 70;
+  static FOLD_SETTLE_MS = 240;
 
   // Which way the deck runs. Only the rotation arrows change — the whole point
   // of the apparatus is that the inverse costs nothing to draw.
@@ -88,11 +98,25 @@ export class SchematicScene extends Container {
 
     this.cells = ledger ? BELT.cells : BELT.cellsWithoutLedger;
 
-    // The first cell is where the consist starts and the last is the exit it
-    // leaves by; everything between them is a station. Derived rather than
-    // listed, so a longer run is one number and not two places to keep in step.
+    // **The run alternates: belt, station, belt, station, … belt.** A station is
+    // a seam where one conveyor ends and the next begins, and a seam needs belt
+    // on both sides of it — so stations are the odd cells and conveyors are the
+    // even ones, and the count has to be odd for the run to start and end on
+    // belt. k operations costs 2k+1 cells, which is why nine cells is four
+    // stations and not seven.
+    if (this.cells % 2 === 0) {
+      throw new Error(`A run alternates belt and station, so it needs an odd cell count, got ${this.cells}`);
+    }
+
+    // Derived rather than listed, so a longer run is one number and not several
+    // places to keep in step.
     this.stationCells = [];
-    for (let cell = CRATE_CELL + 1; cell < this.cells - 1; cell++) this.stationCells.push(cell);
+    for (let cell = CRATE_CELL + 1; cell < this.cells - 1; cell += 2) this.stationCells.push(cell);
+
+    this.segmentCells = [];
+    for (let cell = CRATE_CELL; cell < this.cells; cell += 2) this.segmentCells.push(cell);
+
+    this.exitCell = this.cells - 1;
 
     this._homePositions = new Map();
     this._driving = false;
@@ -146,16 +170,21 @@ export class SchematicScene extends Container {
   // the band passes in front of whatever sits below the deck — the same draw
   // order a stand's post used. That is what closes the deck over a machine's
   // base and makes it read as mounted into the run rather than laid on top.
+  // **The belt is broken at every station, and the machine bridges the break.**
+  //
+  // One continuous conveyor could not do what the run now asks of it. Operations
+  // happen in precedence order rather than belt order, so at any moment one
+  // stretch of the run is working while the rest holds still — and a stretch
+  // handing an operand back upstream is genuinely running the other way. A single
+  // belt has one direction and one drive; segments have one each.
+  //
+  // Breaking it costs no width at all. `SEAM_GAP` was chosen so the cell rhythm
+  // carries across a join, which means a seam consumes exactly one pitch — so a
+  // run broken anywhere is the same `cells * pitch + 44` as an unbroken one. Each
+  // segment simply starts at its own cell: `BELT.x + cell * pitch`.
   _buildRun() {
     this.runLayer = new Container();
     this.sheet.addChild(this.runLayer);
-
-    this.belt = new ConveyorBelt({
-      cells: this.cells,
-      cellPitch: BELT.cellPitch,
-      direction: SchematicScene.RUN_DIRECTION,
-    });
-    this.belt.position.set(BELT.x, BELT.deckY);
 
     this.stations = this.stationCells.map((cell) => {
       const origin = this._stationOrigin(cell);
@@ -171,11 +200,32 @@ export class SchematicScene extends Container {
       return { cell, zone, origin, machine: null };
     });
 
-    this.sheet.addChild(this.belt);
+    // One cell each. The machine standing over the seam is 96 wide against a
+    // 52px gap, so its body closes the join and its inlet stub overlaps the
+    // barrel feeding it — the run reads as passing through the machine rather
+    // than stopping either side of it.
+    this.segments = this.segmentCells.map((cell) => {
+      const belt = new ConveyorBelt({
+        cells: 1,
+        cellPitch: BELT.cellPitch,
+        direction: SchematicScene.RUN_DIRECTION,
+      });
+      belt.position.set(BELT.x + cell * BELT.cellPitch, BELT.deckY);
+      this.sheet.addChild(belt);
 
-    // Stands on the deck, so it goes on after the belt.
+      return { cell, belt };
+    });
+
+    // Stands on the deck, so it goes on after the belts.
     this.consist = new Consist(this._stage, { label: this._request.label ?? 'x' });
     this.sheet.addChild(this.consist);
+  }
+
+  // The centre of cell `i` in sheet coordinates. Computed against the run as a
+  // whole rather than asked of any one segment, so a cell has the same place
+  // whether a conveyor is standing in it or a machine is.
+  _cellX(cell) {
+    return BELT.x + ConveyorBelt.OUTER_RADIUS + (cell + 0.5) * BELT.cellPitch;
   }
 
   // Where a machine standing in cell `i` has its top-left corner, in sheet
@@ -183,9 +233,28 @@ export class SchematicScene extends Container {
   // what the rounding trap in Dropzone.getOriginIn exists to prevent.
   _stationOrigin(cell) {
     return {
-      x: Math.round(BELT.x + this.belt.cellCentre(cell).x - MachineTile.SIZE / 2),
+      x: Math.round(this._cellX(cell) - MachineTile.SIZE / 2),
       y: MACHINE_TOP,
     };
+  }
+
+  // Where a machine's operand block stands, in the run layer's own space. Both
+  // the machine and the travelling boxes live there, so a fold needs no
+  // coordinate conversion beyond the one `Operand.detach` already does.
+  _operandAnchor(station) {
+    return {
+      x: station.origin.x + MachineTile.SIZE / 2,
+      y: station.origin.y - MachineTile.OPERAND_LIFT,
+    };
+  }
+
+  // The conveyors strictly between two stations — the stretch an operand travels
+  // over, and so the stretch that has to be seen running backwards when it is
+  // handed back.
+  _segmentsBetween(fromCell, toCell) {
+    const low = Math.min(fromCell, toCell);
+    const high = Math.max(fromCell, toCell);
+    return this.segments.filter(({ cell }) => cell > low && cell < high);
   }
 
   // An opening row for what went in, one row per cell that can hold an
@@ -263,8 +332,11 @@ export class SchematicScene extends Container {
     this._contents = { ...request.in };
     this.consist.setContents(this._contents);
 
-    const start = this.belt.cellCentre(CRATE_CELL);
-    this.consist.position.set(BELT.x + start.x, BELT.deckY + start.y);
+    this.consist.position.set(this._cellX(CRATE_CELL), BELT.deckY);
+
+    // A fold leaves the segment it crossed running backwards, so a retry has to
+    // put every drive the right way round again.
+    for (const { belt } of this.segments) belt.setDirection(SchematicScene.RUN_DIRECTION);
 
     // A run with nothing to hit is not a goal, so a board that was handed no
     // target states none. That is game.html's case, and it is why the margin is
@@ -376,7 +448,7 @@ export class SchematicScene extends Container {
     let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
 
     for (const spec of specs) {
-      const machineTile = new MachineTile(this._stage, { legs: false });
+      const machineTile = new MachineTile(this._stage, { legs: false, operand: true });
 
       // The card hangs off the tile rather than sitting under it, so dragging a
       // machine picks the whole card up with it.
@@ -436,57 +508,166 @@ export class SchematicScene extends Container {
     const station = this.stations.find((candidate) => candidate.cell === cell);
     if (!station || station.machine) return;
 
-    const machineTile = new MachineTile(this._stage, { legs: false });
+    const machineTile = new MachineTile(this._stage, { legs: false, operand: true });
     machineTile.addMachineFunction(new MachineFunction({ operator, number }));
     this._placeInCell(machineTile, station);
   }
 
   // -------------------------------------------------------------- the run
   //
-  // Throwing the lever starts the drive. The consist walks the run a cell at a
-  // time and every machine it meets acts on it as it passes, so the order the
-  // player put the machines in is the order the operations happen — the belt is
-  // the sequence.
+  // Throwing the lever starts the drive — but **the belt is no longer the
+  // sequence.** It is a written expression: the consist standing in the first
+  // cell is the leading operand, and each machine is an operator holding its own
+  // operand. So operations happen in precedence order, and `1 + 3 × 2` multiplies
+  // before it adds, the way it would on paper.
+  //
+  // The ordering rule itself is in utils/precedence.js, with nothing Pixi in it.
+  // What is left here is the choreography for the two things it can ask for.
+  //
+  // One property worth knowing, because it is what keeps this readable: whenever
+  // the rule says `consist`, the machine it picked is the leftmost unspent one.
+  // **The consist therefore never travels backwards** — it still walks the run
+  // left to right exactly once. All the out-of-order motion is operands moving
+  // between machines, over their heads.
 
   async runDrive() {
     if (this._driving) return;
     this._driving = true;
 
-    // Nothing may be placed once the belt is moving — a chain that changed under
-    // a travelling crate would make the ledger a lie.
+    // Nothing may be placed once the run is moving — a chain that changed under
+    // a travelling consist would make the ledger a lie.
     for (const machineTile of this._homePositions.keys()) machineTile.eventMode = 'none';
 
-    for (let cell = CRATE_CELL + 1; cell < this.cells; cell++) {
-      await tween(this.consist, { x: this._cellX(cell) }, SchematicScene.TRAVEL_MS);
+    // The expression, left to right. `number` is tracked here rather than read
+    // off the machine each time because a fold changes it mid-run.
+    const chain = this.stations
+      .filter((station) => station.machine)
+      .map((station) => ({
+        station,
+        operator: station.machine.machineFunction.operator,
+        number: station.machine.machineFunction.number,
+        spent: false,
+      }));
 
-      const station = this.stations.find((candidate) => candidate.cell === cell);
-      if (!station?.machine) continue;
-
+    let step;
+    while ((step = nextOperation(chain))) {
       await pause(SchematicScene.DWELL_MS);
-      await this._workAt(station);
+
+      if (step.kind === 'fold') await this._fold(step.target, step.source);
+      else await this._applyToConsist(step.machine);
+
       await pause(SchematicScene.DWELL_MS);
     }
+
+    // Out the far end, whatever happened on the way.
+    await this._travelConsistTo(this.exitCell);
 
     this._driving = false;
     this.emit('runcomplete', this.contents);
   }
 
-  _cellX(cell) {
-    return BELT.x + this.belt.cellCentre(cell).x;
+  // Distance-proportional, so crossing three cells takes three cells' worth of
+  // time and the run keeps one speed however far apart the machines are.
+  async _travelConsistTo(cell) {
+    const to = this._cellX(cell);
+    const distance = Math.abs(to - this.consist.x);
+    if (distance < 1) return;
+
+    await tween(this.consist, { x: to }, (SchematicScene.TRAVEL_MS * distance) / BELT.cellPitch);
   }
 
-  // One machine's worth of work. The counts change first, then the row is laid
-  // out again so the new members appear where they belong; the ledger's carried
-  // column takes what the row is now worth.
-  async _workAt(station) {
-    const { operator, number } = station.machine.machineFunction;
+  // A machine acting on the running collection. The consist travels *through* it
+  // — out the far side, into the next conveyor — and the machine hands over what
+  // it was holding as it passes.
+  async _applyToConsist(link) {
+    await this._travelConsistTo(link.station.cell + 1);
 
-    this._contents = applyOperator(this._contents, operator, number);
+    this._contents = applyOperator(this._contents, link.operator, link.number);
 
+    // The operand empties as the row grows, which is the delivery: the boxes the
+    // machine was holding are now standing on the deck.
+    link.station.machine.operand?.setCount(0);
     await this.consist.setContents(this._contents, { animate: true });
 
-    station.machine.emptyMagazine();
+    await this._spend(link);
+    this._recordCarried(link.station);
+  }
 
+  // **The fold — precedence made physical.**
+  //
+  // A `×` downstream of a `+` binds tighter, so it acts on what the `+` is
+  // holding rather than on the cargo: the boxes come out of the `+`, travel to
+  // the `×`, are multiplied, and go back. `1 + 3 × 2` leaves a machine reading
+  // `+6` standing where `+3` was, and the consist never moved.
+  //
+  // This is the whole reason an operand had to become a collection of boxes
+  // rather than a number on a plate. You cannot extract three of a numeral.
+  async _fold(target, source) {
+    const product = foldedNumber(target, source);
+
+    const holder = target.station.machine;
+
+    const pickUp = this._operandAnchor(source.station);
+    const putBack = this._operandAnchor(target.station);
+
+    // Out of the machine that was holding them, onto the run layer where they
+    // can cross the gap between the two.
+    const taken = holder.operand.detach(this.runLayer);
+
+    await Promise.all(taken.map((box, i) => this._carry(box, pickUp, i)));
+    for (const box of taken) box.destroy();
+
+    // What the multiplier makes of them. A fresh block rather than the same
+    // boxes moved around: the count has changed, and the whole point is that
+    // more come back than went in.
+    const produced = new Operand(product);
+    produced.position.set(pickUp.x, pickUp.y);
+    produced.alpha = 0;
+    this.runLayer.addChild(produced);
+
+    await tween(produced, { alpha: 1 }, SchematicScene.FOLD_SETTLE_MS);
+
+    // Handing them back is the run going the other way, and a still drawing has
+    // no way to say so but the rotation arrows.
+    const crossed = this._segmentsBetween(target.station.cell, source.station.cell);
+    for (const { belt } of crossed) belt.setDirection(-SchematicScene.RUN_DIRECTION);
+
+    await tween(produced, { x: putBack.x, y: putBack.y }, SchematicScene.FOLD_TRAVEL_MS);
+
+    for (const { belt } of crossed) belt.setDirection(SchematicScene.RUN_DIRECTION);
+
+    produced.destroy({ children: true });
+
+    // Plate and boxes together — the machine now genuinely is `+6`.
+    holder.setNumber(product);
+    target.number = product;
+
+    await this._spend(source);
+    this._recordPlacements();
+
+    // The multiplier is gone from the expression but the machine is still
+    // standing there, so the record has to say which one folded into which.
+    this.ledger?.setCell(
+      OPENING_ROW + 1 + this.stations.indexOf(source.station),
+      COLUMN.carried,
+      `→${target.operator}${product}`,
+      { size: Ledger.SMALL_FONT_SIZE },
+    );
+  }
+
+  async _carry(box, to, index) {
+    await pause(index * SchematicScene.FOLD_STAGGER_MS);
+    await tween(box, { x: to.x, y: to.y }, SchematicScene.FOLD_TRAVEL_MS);
+  }
+
+  // Run and done. A spent machine fades and is never chosen again — what it did
+  // is part of the expression, so it stays on the drawing rather than leaving.
+  async _spend(link) {
+    link.spent = true;
+    await link.station.machine.spend();
+  }
+
+  _recordCarried(station) {
     this.ledger?.setCell(
       OPENING_ROW + 1 + this.stations.indexOf(station),
       COLUMN.carried,

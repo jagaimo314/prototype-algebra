@@ -6,10 +6,11 @@ export class Tile extends Container {
 
     super();
 
-    if (!Tile.isPowerOfTwo(unitSize)) {
-      throw new Error(`Tile unitSize must be a power of 2, got ${unitSize}`);
-    }
-
+    // `unitSize` is free-form. It was once required to be a power of two so
+    // tiles stayed commensurate with the grid they snapped to; nothing snaps to
+    // that grid any more — it is purely visual — so the constraint only ever
+    // cost the board sizes it wanted. A machine standing in a conveyor cell is
+    // 96px for exactly that reason.
     this.unitSize = unitSize;
     this.color = color;
     this._stage = stage;
@@ -29,10 +30,6 @@ export class Tile extends Container {
     this.on('pointerdown', this._onDragStart, this);
     this.on('pointerup', this._onDragEnd, this);
     this.on('pointerupoutside', this._onDragEnd, this);
-  }
-
-  static isPowerOfTwo(value) {
-    return Number.isInteger(value) && value > 0 && (value & (value - 1)) === 0;
   }
 
   // Subclasses override this to swap in their own UI (e.g. a sprite) while

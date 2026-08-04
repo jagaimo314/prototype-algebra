@@ -68,7 +68,7 @@ globalThis.__PROBE__ = {
   app,
   schematic,
   get sheet() { return schematic.sheet; },
-  get belt() { return schematic.belt; },
+  get segments() { return schematic.segments; },
   get stations() { return schematic.stations; },
   get consist() { return schematic.consist; },
   get lever() { return schematic.lever; },

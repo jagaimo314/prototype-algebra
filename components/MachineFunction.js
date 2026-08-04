@@ -15,22 +15,38 @@ export class MachineFunction extends Container {
     this.operator = operator;
     this.number = number;
 
-    const label = `${operator}${number}`;
-
-    const text = new Text({
-      text: label,
+    this._text = new Text({
+      text: '',
       style: {
         fontFamily: 'Arial',
-        fontSize:
-          label.length >= MachineFunction.COMPACT_FROM_LENGTH
-            ? MachineFunction.COMPACT_FONT_SIZE
-            : MachineFunction.FONT_SIZE,
+        fontSize: MachineFunction.FONT_SIZE,
         fontWeight: 'bold',
         fill: theme.line,
       },
       resolution: textResolution(),
     });
-    text.anchor.set(0.5);
-    this.addChild(text);
+    this._text.anchor.set(0.5);
+    this.addChild(this._text);
+
+    this._relabel();
+  }
+
+  // The operand can change under a machine that has already been placed: a `×`
+  // downstream of a `+` multiplies what the `+` is holding, so `+3` becomes `+6`
+  // without the plate being rebuilt. The number is the machine's own state, not
+  // a constructor argument, which is why this exists at all.
+  setNumber(number) {
+    this.number = number;
+    this._relabel();
+  }
+
+  _relabel() {
+    const label = `${this.operator}${this.number}`;
+
+    this._text.text = label;
+    this._text.style.fontSize =
+      label.length >= MachineFunction.COMPACT_FROM_LENGTH
+        ? MachineFunction.COMPACT_FONT_SIZE
+        : MachineFunction.FONT_SIZE;
   }
 }
