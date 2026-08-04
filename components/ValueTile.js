@@ -1,5 +1,6 @@
 import { Text } from 'pixi.js';
 import { Tile } from './Tile.js';
+import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
 // A tile that carries an explicit numeric value, shown symbolically as text
@@ -25,6 +26,7 @@ export class ValueTile extends Tile {
         fontWeight: 'bold',
         fill: this.constructor.LABEL_COLOR,
       },
+      resolution: textResolution(),
     });
     this._label.anchor.set(0.5);
     this._label.position.set(this.unitSize / 2, this.unitSize / 2);

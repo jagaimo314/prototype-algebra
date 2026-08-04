@@ -8,6 +8,7 @@ import { MachineFunction } from './components/MachineFunction.js';
 import { Legend } from './components/Legend.js';
 import { getSnapPosition } from './utils/snap.js';
 import { checkMachineAdjacency } from './utils/machineAdjacency.js';
+import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
 import { theme } from './theme.js';
 
 const GRID_UNIT_SIZE = 32;
@@ -17,13 +18,29 @@ const GAP_BELOW_GRID = 30;
 const TILE_GAP = 30;
 
 const app = new Application();
-await app.init({ background: theme.sheet, resizeTo: window });
+
+// Same renderer settings as the game pages: match the backing store to the
+// display rather than letting the browser upscale it, and antialias the line
+// art. See game.js.
+await app.init({
+  background: theme.sheet,
+  resizeTo: window,
+  resolution: window.devicePixelRatio || 1,
+  autoDensity: true,
+  antialias: true,
+});
 document.getElementById('app').appendChild(app.canvas);
 
 // Stage-level hit area + pointermove listening lets Tile track the pointer
 // even when the drag outruns the tile's own hit area between events.
 app.stage.eventMode = 'static';
 app.stage.hitArea = app.screen;
+
+// Nothing scales the stage on this harness, so a label only has to keep up with
+// the display's own density — no board scale to multiply in.
+setTextResolution(app.renderer.resolution, app.stage);
+app.renderer.on('resize', () => setTextResolution(app.renderer.resolution, app.stage));
+watchDevicePixelRatio(app);
 
 const grid = new Grid({
   unitSize: GRID_UNIT_SIZE,

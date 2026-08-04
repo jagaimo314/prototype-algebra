@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
+import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
 // The thing the conveyor carries: a framed crate with the value stencilled on
@@ -40,7 +41,13 @@ export class Crate extends Container {
 
     this._drawBody();
 
-    this._label = new Text({ text: '', style: this._labelStyle(label) });
+    // The smallest type on the board at 10px, so it is the label that suffers
+    // first if the resolution is left to the renderer's default.
+    this._label = new Text({
+      text: '',
+      style: this._labelStyle(label),
+      resolution: textResolution(),
+    });
     this._label.anchor.set(0.5);
     this._label.position.set(width * Crate.LABEL_OFFSET.x, height * Crate.LABEL_OFFSET.y);
     this.addChild(this._label);

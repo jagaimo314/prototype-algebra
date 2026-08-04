@@ -5,6 +5,7 @@ import { Docket } from './components/Docket.js';
 import { isSatisfied } from './utils/request.js';
 import { REQUESTS } from './requests.js';
 import { tween } from './utils/animate.js';
+import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
 import { BOARD } from './layout.js';
 
 // The game. A customer at a service window asks for something; the drawing on
@@ -19,7 +20,17 @@ import { BOARD } from './layout.js';
 // does not know arithmetic, and the drawing does not know who asked.
 
 const app = new Application();
-await app.init({ background: '#14171b', resizeTo: window });
+
+// Same renderer settings as the other pages: match the backing store to the
+// display rather than letting the browser upscale it, and antialias the line
+// art. See game.js.
+await app.init({
+  background: '#14171b',
+  resizeTo: window,
+  resolution: window.devicePixelRatio || 1,
+  autoDensity: true,
+  antialias: true,
+});
 document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
@@ -200,10 +211,18 @@ function fitStage() {
     app.screen.width / scale,
     app.screen.height / scale,
   );
+
+  // Labels bake to a texture at the renderer's resolution and never see this
+  // scale. Walking from the stage covers both scenes, including the schematic
+  // inside focusLayer — its own transform is transient, so compensating for the
+  // stage's scale alone is right: at rest the layer is at 1, and text baked a
+  // little too sharp while the drawing shrinks to docket size costs nothing.
+  setTextResolution(app.renderer.resolution * scale, app.stage);
 }
 
 fitStage();
 app.renderer.on('resize', fitStage);
+watchDevicePixelRatio(app);
 
 globalThis.__PROBE__ = {
   app,

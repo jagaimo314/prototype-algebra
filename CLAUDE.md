@@ -44,7 +44,7 @@ Four places, and the split is by *what a module is*, not by what it's for:
 
 - **`components/`** — every class that **draws** itself. All of these are Pixi `Container` subclasses: `Tile` and its descendants, the board furniture (`DraftingTable`, `Sheet`, `Grid`, `Legend`, `Dropzone`, `MachineCard`, `SheetPin`, `Panel`), the machine parts (`MachineDrawing`, `MachineFunction`, `MachineTile`, `Magazine`), the machination windows, and the room (`Booth`, `Desk`, `Customer`, `Docket`, `RequestBubble`).
 - **`scenes/`** — a class that **composes** components into a playable view: `SchematicScene`, `CounterScene`. These are Containers too, so the component test alone doesn't separate them — the distinction is that a scene is a composition root, the job an entry script used to do at module scope. There are two of them now and something has to hold both, which is the whole reason this folder exists.
-- **`utils/`** — the modules that are a function rather than a class: `animate.js`, `applyMachine.js`, `machineAdjacency.js`, `puzzle.js`, `request.js`, `snap.js`.
+- **`utils/`** — the modules that are a function rather than a class: `animate.js`, `applyMachine.js`, `machineAdjacency.js`, `puzzle.js`, `request.js`, `resolution.js`, `snap.js`.
 - **the root** — the entry scripts (`main.js`, `sandbox.js`, `animation-test.js`, `game.js`, `booth.js`) beside their HTML, plus the plain-data modules they read: `theme.js`, `layout.js`, `puzzles.js`, `requests.js`. Those are neither drawings nor behaviour, which is why they stay out of the folders.
 
 A new module goes wherever that test puts it: if it draws, it's a component; if it composes a view, it's a scene; if it exports functions, it's a util.
@@ -78,10 +78,35 @@ app.stage.scale.set(scale);
 
 `layout.js` holds every coordinate on that board — sheet, grid, cards, station cell, panel gap. **Positions belong in `layout.js`, not scattered through `main.js`.** Nothing reflows: the composition is identical at every window size, letterboxed against `theme.backdrop`.
 
-Two consequences worth knowing:
+Three consequences worth knowing:
 
 - `app.stage.hitArea` has to be expressed in the stage's own (scaled) space, not `app.screen`. `fitStage()` recomputes it on every resize — get this wrong and `Tile`'s stage-level `pointermove` stops firing the moment a drag leaves the board.
 - The scale makes `toGlobal`/`toLocal` round-trips return fractional pixels. That matters — see "The rounding trap" below.
+- The scale is also why text needs its resolution set by hand — see below.
+
+### Resolution
+
+The board is thin vector line art on a stage that is almost always scaled, which is the worst case for a renderer left at Pixi's defaults (`resolution: 1`, `antialias: false`). **Every entry script initialises the app the same way** and none of them should stop:
+
+```js
+await app.init({
+  background: theme.backdrop,
+  resizeTo: window,
+  resolution: window.devicePixelRatio || 1,
+  autoDensity: true,
+  antialias: true,
+});
+```
+
+`autoDensity` is not optional alongside `resolution` — it is what keeps the canvas's CSS size at the window size while the backing store grows. The HTML pages don't size the canvas themselves, so nothing fights it. `antialias` is MSAA on the root framebuffer, which is what the 45° hatching and the barrel curves need; the graphics masks are stencil masks rather than render textures, so they don't lose it.
+
+**Text is the exception to all of it.** A `Text` bakes itself to a texture at the *renderer's* resolution and never sees the world transform, so the stage's scale is invisible to it — at any scale above 1 every label is a small bitmap stretched up. `utils/resolution.js` is the one place that knows the product:
+
+- `fitStage()` calls `setTextResolution(app.renderer.resolution * scale, app.stage)`, which walks the tree and re-bakes what already exists.
+- **Every `new Text(...)` passes `resolution: textResolution()`.** Both halves are needed: plenty of text is created long after the last resize — a machine dropped into a cell, a ledger row written mid-run — and would otherwise bake at 1.
+- `watchDevicePixelRatio(app)` re-resolves the renderer when the window moves to a monitor with a different density. `resizeTo: window` only re-*sizes*; it keeps whatever resolution the renderer was initialised with.
+
+If line quality still isn't enough, the next lever is supersampling — `resolution: (window.devicePixelRatio || 1) * 2` — which costs 4× the fill and needs no other change.
 
 ### The board, front to back
 
@@ -238,7 +263,7 @@ There is no separate place to compose a chain. **The cells of the run are the st
 
 - **`CounterScene`** (`scenes/CounterScene.js`) — the room. It owns the docket's whole life (destroyed and remade for every attempt) and the delivery test, because it owns the customer. It does **not** own whether a delivery was right.
   - **`Booth`** — wall, window, glass, sill, and the night beyond. The wall is drawn as **four rects around the opening** — a genuine hole, not a frame laid over a picture — so whoever stands in `booth.opening` is cropped by the wall in front of them and nothing has to be masked.
-  - **`Customer`** — a blocked figure at the glass, no face. **All the drawing is in `_draw()`**, so the art pass is a rewrite of one method and no other file learns the figure's proportions. `accepts(item)` is a plain overlap test and deliberately *not* `Dropzone`'s rounded origin: rounding exists because `machineAdjacency.js` compares edges with `===`, and nothing on the delivery path does an equality test.
+  - **`Customer`** — a blocked figure at the glass: hair, a collar and a tie, and no face. **All the drawing is in `_draw()`**, so the art pass is a rewrite of one method and no other file learns the figure's proportions. **Every mark inside the silhouette is a rim line, never a gap** — the badge icon the figure is built from states hair, collar and tie as negative space, its own ground showing through, and the only ground behind this figure is `theme.outside`. Cut as holes, those shapes read as holes punched in the person. `accepts(item)` is a plain overlap test and deliberately *not* `Dropzone`'s rounded origin: rounding exists because `machineAdjacency.js` compares edges with `===`, and nothing on the delivery path does an equality test.
   - **`RequestBubble`** — the request in glyphs, built from `UnitTile` and `Crate` rather than from marks invented for it. The `Legend`'s `= 1` already says what a carrier is worth, so the request needs no key of its own, and a request stated in the parts the run is made of asserts the collection model before the player builds anything. `bubble: false` draws the row bare — that is the work-order copy in the sheet's top margin.
   - **`Docket`** — a `Tile` at 64px drawn as a **miniature of the schematic sheet**, and the only line-art object in a blocked-colour room. Tapping it lifts the drawing; dragging it to the customer delivers.
 - **Tap and drag are told apart in `Docket`, not in `Tile`.** `Tile` emits `tiledragend` on every `pointerup`, so a click is a zero-distance drag. `Docket._onDragEnd` measures travel against `TAP_SLOP` (screen pixels — `event.global` is renderer space) and emits `dockettapped` *or* `tiledragend`, never both. It repeats Tile's three lines of cleanup rather than calling `super`, because super would emit `tiledragend` before this could decide it was a tap — and a tap that also read as a drop would grade as handing over an untouched docket.

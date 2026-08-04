@@ -1,4 +1,5 @@
 import { Container, Text } from 'pixi.js';
+import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
 export class MachineFunction extends Container {
@@ -27,6 +28,7 @@ export class MachineFunction extends Container {
         fontWeight: 'bold',
         fill: theme.line,
       },
+      resolution: textResolution(),
     });
     text.anchor.set(0.5);
     this.addChild(text);

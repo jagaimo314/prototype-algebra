@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
+import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
 // An operation standing beside the run: a two-faced plate on a post, applied to
@@ -73,6 +74,7 @@ export class OperatorStand extends Container {
         fontWeight: 'bold',
         fill: theme.line,
       },
+      resolution: textResolution(),
     });
     this._glyph.anchor.set(0.5);
     this.addChild(this._glyph);

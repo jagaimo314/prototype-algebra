@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
+import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
 // A ruled table on the sheet: the record of what has been done to the crate.
@@ -173,6 +174,7 @@ export class Ledger extends Container {
         fontStyle: italic ? 'italic' : 'normal',
         fill: theme.line,
       },
+      resolution: textResolution(),
     });
     label.anchor.set(0.5);
 

@@ -1,5 +1,6 @@
 import { Application, Rectangle } from 'pixi.js';
 import { SchematicScene } from './scenes/SchematicScene.js';
+import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
 import { theme } from './theme.js';
 import { BOARD } from './layout.js';
 
@@ -12,7 +13,19 @@ import { BOARD } from './layout.js';
 // around it — the same reason sandbox.html and animation-test.html exist.
 
 const app = new Application();
-await app.init({ background: theme.backdrop, resizeTo: window });
+
+// The board is thin vector line art and nothing else, which is the worst case
+// for a renderer left at Pixi's defaults (resolution 1, no antialiasing).
+// `resolution` + `autoDensity` match the backing store to the display instead of
+// letting the browser upscale it; `antialias` is MSAA, which is what the 45°
+// hatching and the barrel curves need.
+await app.init({
+  background: theme.backdrop,
+  resizeTo: window,
+  resolution: window.devicePixelRatio || 1,
+  autoDensity: true,
+  antialias: true,
+});
 document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
@@ -41,10 +54,15 @@ function fitStage() {
     app.screen.width / scale,
     app.screen.height / scale,
   );
+
+  // Labels bake to a texture at the renderer's resolution and never see this
+  // scale, so they are the one thing that has to be told about it by hand.
+  setTextResolution(app.renderer.resolution * scale, app.stage);
 }
 
 fitStage();
 app.renderer.on('resize', fitStage);
+watchDevicePixelRatio(app);
 
 globalThis.__PROBE__ = {
   app,

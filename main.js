@@ -10,6 +10,7 @@ import { MachineFunction } from './components/MachineFunction.js';
 import { Legend } from './components/Legend.js';
 import { checkMachineAdjacency } from './utils/machineAdjacency.js';
 import { tween } from './utils/animate.js';
+import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
 import { theme } from './theme.js';
 import { PUZZLES } from './puzzles.js';
 import { parsePuzzle, isCorrect } from './utils/puzzle.js';
@@ -29,7 +30,17 @@ const RETURN_DURATION_MS = 260;
 const VERDICT_HOLD_MS = 1400;
 
 const app = new Application();
-await app.init({ background: theme.backdrop, resizeTo: window });
+
+// Same renderer settings as the other pages: match the backing store to the
+// display rather than letting the browser upscale it, and antialias the line
+// art. See game.js.
+await app.init({
+  background: theme.backdrop,
+  resizeTo: window,
+  resolution: window.devicePixelRatio || 1,
+  autoDensity: true,
+  antialias: true,
+});
 document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
@@ -234,9 +245,14 @@ function fitStage() {
     app.screen.width / scale,
     app.screen.height / scale,
   );
+
+  // Labels bake to a texture at the renderer's resolution and never see this
+  // scale, so they are the one thing that has to be told about it by hand.
+  setTextResolution(app.renderer.resolution * scale, app.stage);
 }
 
 fitStage();
 app.renderer.on('resize', fitStage);
+watchDevicePixelRatio(app);
 
 globalThis.__PROBE__ = { app, get level() { return level; }, get levelIndex() { return levelIndex; } };
