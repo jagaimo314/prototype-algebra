@@ -36,7 +36,11 @@ export class MachinationsWindow extends Container {
   static EXIT_STAGGER_MS = 150;
   static EXIT_LANE_MARGIN = 8;
 
-  constructor(stage, unitTile, machineTile = null) {
+  // `unitTile` may be null. The operator subclasses always have one — their whole
+  // sequence is built around the carrier that arrived — but the base bubble is
+  // just a machine thinking, and the conveyor run has no single tile to hand
+  // over: what arrives there is a *collection*. See the rough edges.
+  constructor(stage, unitTile = null, machineTile = null) {
     super();
     this._stage = stage;
     this.machineTile = machineTile;
@@ -61,10 +65,12 @@ export class MachinationsWindow extends Container {
     // Take ownership of the actual input tile (not a copy) so it's the one
     // that travels through the belt/extruder sequence and exits the machine;
     // disabled here since it's no longer draggable mid-animation.
-    unitTile.eventMode = 'none';
-    unitTile.x = (WIDTH - unitTile.unitSize) / 2;
-    unitTile.y = beltY - unitTile.unitSize;
-    this.addChild(unitTile);
+    if (unitTile) {
+      unitTile.eventMode = 'none';
+      unitTile.x = (WIDTH - unitTile.unitSize) / 2;
+      unitTile.y = beltY - unitTile.unitSize;
+      this.addChild(unitTile);
+    }
     this.tileOnBelt = unitTile;
 
     this.magazine = this.machineFunction ? this._buildMagazine() : null;

@@ -1,4 +1,4 @@
-import { Container } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { DraftingTable } from '../components/DraftingTable.js';
 import { Sheet } from '../components/Sheet.js';
 import { ConveyorBelt } from '../components/ConveyorBelt.js';
@@ -6,6 +6,7 @@ import { Dropzone } from '../components/Dropzone.js';
 import { MachineCard } from '../components/MachineCard.js';
 import { MachineTile } from '../components/MachineTile.js';
 import { MachineFunction } from '../components/MachineFunction.js';
+import { MachinationsWindow } from '../components/MachinationsWindow.js';
 import { Crate } from '../components/Crate.js';
 import { Consist } from '../components/Consist.js';
 import { DriveLever } from '../components/DriveLever.js';
@@ -51,6 +52,20 @@ export class SchematicScene extends Container {
   static TRAVEL_MS = 620;
   static DWELL_MS = 320;
 
+  // Feeding a row into a machine's mouth and pushing the result back out. Quoted
+  // per cell like TRAVEL_MS, so it is a *speed* and the distance is whatever the
+  // row happens to be wide — but slower than open-deck travel, because this is
+  // the stretch where the operation actually happens and it has to be read.
+  static MOUTH_MS = 900;
+
+  // The clip a row is masked to while it passes through a machine. Wide enough to
+  // reach past either end of the run, and tall enough to clear the tallest thing
+  // that can stand on the deck — it is a hard edge at one x and unbounded
+  // everywhere else, so only the mouth line it is built around matters.
+  static CLIP_SPAN = 2000;
+  static CLIP_RISE = 200;
+  static CLIP_DROP = 40;
+
   static RETURN_DURATION_MS = 260;
 
   // A fold: the boxes leaving one machine, arriving at the next, and coming back
@@ -84,12 +99,24 @@ export class SchematicScene extends Container {
   // apparatus — the belt says what happened by what is standing on it — and the
   // sheet is worth more as run than as bookkeeping. Turning it on costs the run
   // a cell, which is the honest price: see BELT in layout.js.
+  // `machinations` is the flag for step 2 of a machine's turn: once the row has
+  // gone in, does the board *show* the work, or does it just come back out?
+  //
+  // Off by default, and that is not a placeholder — the belt already shows the
+  // work by what stands on it, and a bubble over every machine on a four-machine
+  // run is a lot of interruption for a board whose whole argument is that the run
+  // is legible. `applyMachine` has had the same switch under the name
+  // `showMachinationWindow` since main.js; this is the conveyor's own, because
+  // the conveyor does not go through `applyMachine`.
   constructor(stage, {
     request = SchematicScene.DEFAULT_REQUEST,
     closable = false,
     ledger = false,
+    machinations = false,
   } = {}) {
     super();
+
+    this._machinations = machinations;
 
     // Tile follows a drag with a listener on the **stage**, not on itself, so
     // every tile this scene builds needs the stage handed to it.
@@ -113,13 +140,11 @@ export class SchematicScene extends Container {
     this.stationCells = [];
     for (let cell = CRATE_CELL + 1; cell < this.cells - 1; cell += 2) this.stationCells.push(cell);
 
-    this.segmentCells = [];
-    for (let cell = CRATE_CELL; cell < this.cells; cell += 2) this.segmentCells.push(cell);
-
     this.exitCell = this.cells - 1;
 
     this._homePositions = new Map();
     this._driving = false;
+    this._consistClip = null;
 
     this._buildTable();
     this._buildRun();
@@ -166,23 +191,35 @@ export class SchematicScene extends Container {
     this.addChild(this.sheet);
   }
 
-  // Stations and the machines standing in them go down **before** the belt, so
-  // the band passes in front of whatever sits below the deck — the same draw
-  // order a stand's post used. That is what closes the deck over a machine's
-  // base and makes it read as mounted into the run rather than laid on top.
-  // **The belt is broken at every station, and the machine bridges the break.**
+  // **The run is broken where a machine stands, and nowhere else.**
   //
-  // One continuous conveyor could not do what the run now asks of it. Operations
-  // happen in precedence order rather than belt order, so at any moment one
-  // stretch of the run is working while the rest holds still — and a stretch
-  // handing an operand back upstream is genuinely running the other way. A single
-  // belt has one direction and one drive; segments have one each.
+  // The belt has to be able to break at all. Operations happen in precedence
+  // order rather than belt order, so at any moment one stretch of the run is
+  // working while the rest holds still — and a stretch handing an operand back
+  // upstream is genuinely running the other way. A single belt has one direction
+  // and one drive; segments have one each.
   //
-  // Breaking it costs no width at all. `SEAM_GAP` was chosen so the cell rhythm
-  // carries across a join, which means a seam consumes exactly one pitch — so a
-  // run broken anywhere is the same `cells * pitch + 44` as an unbroken one. Each
-  // segment simply starts at its own cell: `BELT.x + cell * pitch`.
+  // But an *empty* station is not a break. Breaking there left a 52px hole in the
+  // run with a dashed outline hanging over it, which reads as damage rather than
+  // as a place something goes. So the conveyor runs straight through every open
+  // cell, and the drawing is rebuilt the moment a machine lands in one.
+  //
+  // What makes that free is the arithmetic `SEAM_GAP` was chosen for: a belt of
+  // n cells standing at `BELT.x + from * pitch` puts its own `cellCentre(i)` at
+  // exactly `_cellX(from + i)`. A seam consumes exactly one pitch, so a run
+  // broken anywhere is the same width as an unbroken one and every cell keeps its
+  // place whether the run is one belt or five. Nothing downstream of `_cellX`
+  // needs to know which it is.
+  //
+  // Machines go down **after** the belt. A mounted machine carries its body to
+  // the belt's own underside, so it is what closes the stretch it interrupts —
+  // and the barrel each neighbouring segment ends on is centred on the machine's
+  // edge, so the machine covers its inner half and the run reads as plugged into
+  // rather than laid over.
   _buildRun() {
+    this.beltLayer = new Container();
+    this.sheet.addChild(this.beltLayer);
+
     this.runLayer = new Container();
     this.sheet.addChild(this.runLayer);
 
@@ -200,25 +237,56 @@ export class SchematicScene extends Container {
       return { cell, zone, origin, machine: null };
     });
 
-    // One cell each. The machine standing over the seam is 96 wide against a
-    // 52px gap, so its body closes the join and its inlet stub overlaps the
-    // barrel feeding it — the run reads as passing through the machine rather
-    // than stopping either side of it.
-    this.segments = this.segmentCells.map((cell) => {
-      const belt = new ConveyorBelt({
-        cells: 1,
-        cellPitch: BELT.cellPitch,
-        direction: SchematicScene.RUN_DIRECTION,
-      });
-      belt.position.set(BELT.x + cell * BELT.cellPitch, BELT.deckY);
-      this.sheet.addChild(belt);
+    this.segments = [];
+    this._rebuildSegments();
 
-      return { cell, belt };
-    });
-
-    // Stands on the deck, so it goes on after the belts.
+    // Stands on the deck, so it goes on after everything the deck is made of.
     this.consist = new Consist(this._stage, { label: this._request.label ?? 'x' });
     this.sheet.addChild(this.consist);
+  }
+
+  // Redraws the run as one belt per unbroken stretch of open cells. An empty
+  // board is a single conveyor the whole length of the run; a machine in a cell
+  // splits the belt it was standing on in two.
+  //
+  // Called whenever occupancy changes, which is cheap enough to do wholesale: a
+  // run is at most five belts and nothing is placed while the drive is turning.
+  _rebuildSegments() {
+    for (const { belt } of this.segments) {
+      belt.removeFromParent();
+      belt.destroy({ children: true });
+    }
+    this.segments = [];
+
+    const occupied = new Set(
+      this.stations.filter((station) => station.machine).map((station) => station.cell),
+    );
+
+    // One pass, closing the current stretch at every machine and at the end of
+    // the run. `cell === this.cells` is the sentinel that closes the last one.
+    let from = null;
+    for (let cell = 0; cell <= this.cells; cell++) {
+      const open = cell < this.cells && !occupied.has(cell);
+
+      if (open && from === null) from = cell;
+
+      if (!open && from !== null) {
+        this.segments.push(this._buildSegment(from, cell - from));
+        from = null;
+      }
+    }
+  }
+
+  _buildSegment(from, count) {
+    const belt = new ConveyorBelt({
+      cells: count,
+      cellPitch: BELT.cellPitch,
+      direction: SchematicScene.RUN_DIRECTION,
+    });
+    belt.position.set(BELT.x + from * BELT.cellPitch, BELT.deckY);
+    this.beltLayer.addChild(belt);
+
+    return { from, count, belt };
   }
 
   // The centre of cell `i` in sheet coordinates. Computed against the run as a
@@ -251,10 +319,15 @@ export class SchematicScene extends Container {
   // The conveyors strictly between two stations — the stretch an operand travels
   // over, and so the stretch that has to be seen running backwards when it is
   // handed back.
+  //
+  // A segment spans a range of cells rather than sitting in one, so this is an
+  // overlap test. Both ends are stations holding a machine (that is what a fold
+  // is), so neither can fall inside a segment and the strictness takes care of
+  // itself.
   _segmentsBetween(fromCell, toCell) {
     const low = Math.min(fromCell, toCell);
     const high = Math.max(fromCell, toCell);
-    return this.segments.filter(({ cell }) => cell > low && cell < high);
+    return this.segments.filter(({ from, count }) => from < high && from + count - 1 > low);
   }
 
   // An opening row for what went in, one row per cell that can hold an
@@ -321,6 +394,12 @@ export class SchematicScene extends Container {
     this._request = request;
 
     this._driving = false;
+
+    // A run abandoned part-way through a machine leaves the row masked. Nothing
+    // else puts the clip back, and a board that loads with one still on it draws
+    // no cargo at all.
+    this._unclipConsist();
+
     this._clearPlaced();
     this._buildTray(request.tray ?? []);
 
@@ -367,14 +446,22 @@ export class SchematicScene extends Container {
   }
 
   _clearPlaced() {
+    let emptied = false;
+
     for (const station of this.stations) {
       if (station.machine) {
         station.machine.removeFromParent();
         station.machine.destroy({ children: true });
         station.machine = null;
+        emptied = true;
       }
       station.zone.visible = true;
     }
+
+    // Every cell is open again, so the run closes back up into one belt. Guarded
+    // because the constructor's own `load` runs against a board that was never
+    // built on, and redrawing five belts to arrive at the same five is waste.
+    if (emptied) this._rebuildSegments();
   }
 
   _resetLedger() {
@@ -448,14 +535,17 @@ export class SchematicScene extends Container {
     let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
 
     for (const spec of specs) {
-      const machineTile = new MachineTile(this._stage, { legs: false, operand: true });
+      // Drawn mounted here in the tray, not only once it lands: what the player
+      // picks up has to be what they place, or the shape changes under their
+      // hand mid-gesture.
+      const machineTile = new MachineTile(this._stage, { legs: false, operand: true, mounted: true });
 
       // The card hangs off the tile rather than sitting under it, so dragging a
       // machine picks the whole card up with it.
       const card = new MachineCard({ width: CARD.width, height: CARD.height });
       machineTile.attachCard(card);
 
-      const inset = card.inset(machineTile.unitSize);
+      const inset = card.inset(machineTile.unitSize, machineTile.tileHeight);
       const home = { x: cardX + inset.x, y: CARD.y + inset.y };
       machineTile.position.set(home.x, home.y);
       machineTile.on('tiledragend', this._onMachineDrop, this);
@@ -493,12 +583,17 @@ export class SchematicScene extends Container {
     // In the run it is a machine, not a card, so the backing goes away.
     machineTile.shedCard();
 
-    // Under the belt, so the band closes over its base. The tray and the sheet
-    // are different spaces, so the origin is the station's own.
+    // Over the belt, so its body closes the stretch it interrupts. The tray and
+    // the sheet are different spaces, so the origin is the station's own.
     this.runLayer.addChild(machineTile);
     machineTile.position.set(station.origin.x, station.origin.y);
 
     station.zone.visible = false;
+
+    // The cell is no longer open, so the belt that was running through it breaks
+    // in two around the machine now standing there.
+    this._rebuildSegments();
+
     this._recordPlacements();
   }
 
@@ -508,7 +603,7 @@ export class SchematicScene extends Container {
     const station = this.stations.find((candidate) => candidate.cell === cell);
     if (!station || station.machine) return;
 
-    const machineTile = new MachineTile(this._stage, { legs: false, operand: true });
+    const machineTile = new MachineTile(this._stage, { legs: false, operand: true, mounted: true });
     machineTile.addMachineFunction(new MachineFunction({ operator, number }));
     this._placeInCell(machineTile, station);
   }
@@ -554,7 +649,7 @@ export class SchematicScene extends Container {
       await pause(SchematicScene.DWELL_MS);
 
       if (step.kind === 'fold') await this._fold(step.target, step.source);
-      else await this._applyToConsist(step.machine);
+      else await this._applyToConsist(step.machine, chain);
 
       await pause(SchematicScene.DWELL_MS);
     }
@@ -568,29 +663,203 @@ export class SchematicScene extends Container {
 
   // Distance-proportional, so crossing three cells takes three cells' worth of
   // time and the run keeps one speed however far apart the machines are.
-  async _travelConsistTo(cell) {
-    const to = this._cellX(cell);
-    const distance = Math.abs(to - this.consist.x);
+  async _slideConsistTo(x, { rate = SchematicScene.TRAVEL_MS } = {}) {
+    const distance = Math.abs(x - this.consist.x);
     if (distance < 1) return;
 
-    await tween(this.consist, { x: to }, (SchematicScene.TRAVEL_MS * distance) / BELT.cellPitch);
+    await tween(this.consist, { x }, (rate * distance) / BELT.cellPitch);
   }
 
-  // A machine acting on the running collection. The consist travels *through* it
-  // — out the far side, into the next conveyor — and the machine hands over what
-  // it was holding as it passes.
-  async _applyToConsist(link) {
-    await this._travelConsistTo(link.station.cell + 1);
+  _travelConsistTo(cell) {
+    return this._slideConsistTo(this._cellX(cell));
+  }
 
+  // Where a machine's two mouths are, in sheet coordinates.
+  _inletX(station) {
+    return Math.round(station.origin.x + MachineTile.inletOffset());
+  }
+
+  _outletX(station) {
+    return Math.round(station.origin.x + MachineTile.outletOffset());
+  }
+
+  // **A machine acting on the running collection — one turn of the run.**
+  //
+  // The row does not sail across the machine's face any more. It goes *in*:
+  //
+  //   1. up to the inlet, then through it, each member vanishing at the mouth
+  //   2. once the whole row is inside, the board decides whether to show the work
+  //   3. the window plays, if there is one
+  //   4. what the machine made of it comes back out of the outlet
+  //   5. and carries on down the run, to the next machine or to the exit
+  //
+  // Steps 2 and 3 are the only optional part, and `machinations` is what makes
+  // them so. Everything else happens on every turn.
+  async _applyToConsist(link, chain) {
+    const station = link.station;
+    const machine = station.machine;
+
+    const inletX = this._inletX(station);
+    const outletX = this._outletX(station);
+
+    // 1 — up to the pipe, then in. Two moves rather than one: arriving at a
+    // machine and being taken into it are different events, and the row is fed
+    // slower than it travels.
+    //
+    // The clip goes on before the approach rather than after it. It has nothing
+    // to cut while the row is still short of the mouth, and putting it on early
+    // means there is no frame where it is switched on over a row that is already
+    // touching the machine.
+    this._clipConsistLeftOf(inletX);
+    await this._slideConsistTo(inletX - this.consist.consistWidth / 2);
+    await this._feedInto(inletX);
+
+    // 2 and 3 — the machine now holds both operands and nothing is standing on
+    // the deck. This is the only moment a window could play, because it is the
+    // only moment the belt has nothing to say.
+    if (this._machinations) await this._showMachinations(machine);
+
+    // 4 — what comes out. The operand empties as the new row is built: the boxes
+    // the machine was holding are the ones about to stand on the deck.
     this._contents = applyOperator(this._contents, link.operator, link.number);
-
-    // The operand empties as the row grows, which is the delivery: the boxes the
-    // machine was holding are now standing on the deck.
-    link.station.machine.operand?.setCount(0);
-    await this.consist.setContents(this._contents, { animate: true });
+    machine.operand?.setCount(0);
+    await this._emergeFrom(outletX);
 
     await this._spend(link);
-    this._recordCarried(link.station);
+    this._recordCarried(station);
+
+    // 5 — on down the run.
+    await this._slideConsistTo(this._nextStopX(link, chain));
+  }
+
+  // The row going into the inlet. It ends with the whole row past the mouth: the
+  // consist's own position is now inside the machine, which is invisible and
+  // correct — the clip is still on, so there is nothing there to see.
+  //
+  // The clip is deliberately *not* lifted here. Between going in and coming out
+  // the row still exists, standing at its fed-in position right across the
+  // machine's face; unmasking it at any point before it has been rebuilt and
+  // moved to the outlet would show the old row sitting on top of the drawing.
+  async _feedInto(mouthX) {
+    await this._slideConsistTo(mouthX + this.consist.consistWidth / 2, {
+      rate: SchematicScene.MOUTH_MS,
+    });
+  }
+
+  // ...and the result coming back out of the outlet. Rebuilt while it is still
+  // inside and clipped away, stood at the mouth, then pushed out — so the row is
+  // never seen to appear, only to arrive.
+  async _emergeFrom(mouthX) {
+    // No fade: this row is revealed by the outlet giving it back, not by
+    // materialising. See Consist.setContents.
+    this.consist.setContents(this._contents, { fade: false });
+
+    const width = this.consist.consistWidth;
+
+    // Swapped before the jump, so the row is never unclipped while it is still
+    // standing inside the machine. The jump itself costs nothing to look at —
+    // there is nothing visible to jump.
+    this._clipConsistRightOf(mouthX);
+    this.consist.x = mouthX - width / 2;
+
+    await this._slideConsistTo(mouthX + width / 2, { rate: SchematicScene.MOUTH_MS });
+
+    // Wholly out, so lifting the clip changes nothing — which is the point of
+    // ending the move exactly on the mouth.
+    this._unclipConsist();
+  }
+
+  // **The row is masked while it is passing through a machine.**
+  //
+  // A stationary window on the deck, so a member is cut off at the mouth as it
+  // feeds in and uncovered at the mouth as it comes out — it goes *into* the
+  // pipe rather than winking out whole. Testing each member's own edges and
+  // toggling `visible` gets the bookkeeping right and the drawing wrong: the
+  // leading member is already touching the mouth when the feed starts, so it
+  // vanishes on the first frame without ever being seen to enter anything.
+  //
+  // This is the same promise `MachinationsWindow._emergeFromMachine` makes with
+  // its masked exit lane, for the same reason: a mask is the only way to say that
+  // the pipe is the *only* place cargo can appear.
+  //
+  // Masking the consist rather than reparenting it is what keeps the row on the
+  // deck in front of the run, where it has to be — it travels over everything the
+  // deck is made of, so "behind the drawing" was never available to it the way it
+  // is to a single tile in a MachineTile's contentLayer.
+  _clipConsistLeftOf(x) {
+    this._clipConsist(x - SchematicScene.CLIP_SPAN, x);
+  }
+
+  _clipConsistRightOf(x) {
+    this._clipConsist(x, x + SchematicScene.CLIP_SPAN);
+  }
+
+  _clipConsist(fromX, toX) {
+    this._unclipConsist();
+
+    const { CLIP_RISE, CLIP_DROP } = SchematicScene;
+
+    // A sibling of the consist, not a child: the whole point is that it stays
+    // still while the row moves through it.
+    const clip = new Graphics()
+      .rect(fromX, BELT.deckY - CLIP_RISE, toX - fromX, CLIP_RISE + CLIP_DROP)
+      .fill(0xffffff);
+
+    this.sheet.addChild(clip);
+    this.consist.mask = clip;
+    this._consistClip = clip;
+  }
+
+  _unclipConsist() {
+    if (!this._consistClip) return;
+
+    this.consist.mask = null;
+    this._consistClip.removeFromParent();
+    this._consistClip.destroy();
+    this._consistClip = null;
+  }
+
+  // Where the row runs to once a machine is done with it: up to the next machine
+  // that still has to act, or off the end if none has. Read off the chain rather
+  // than the stations, because "still has to act" is a fact about the run in
+  // progress and not about what was placed.
+  //
+  // The consist only ever moves right, so this can take the first match — see the
+  // ordering property in runDrive.
+  _nextStopX(link, chain) {
+    const ahead = chain.find(
+      (other) => !other.spent && other.station.cell > link.station.cell,
+    );
+
+    if (!ahead) return this._cellX(this.exitCell);
+    return this._inletX(ahead.station) - this.consist.consistWidth / 2;
+  }
+
+  // The machine thinking, for a board that wants the work shown as well as done.
+  //
+  // **This is the base bubble and its three dots, not the operator's own
+  // machinery.** `AdditionWindow` and `MultiplicationWindow` are written around a
+  // single `Tile` they take ownership of, and what arrives here is a `Consist` —
+  // a collection whose head is a `Crate`, which is not a `Tile` at all. Teaching
+  // those two to take a row is the open piece of work; see the rough edges. Until
+  // then this is the seam, and it is a real one: the flag, the timing and the
+  // place in the sequence are all settled, and what changes is what gets drawn
+  // inside the bubble.
+  async _showMachinations(machine) {
+    // runLayer sits at the sheet's own origin, so a machine's position needs no
+    // conversion to hang a bubble over it. Added to the sheet rather than the
+    // layer so nothing on the run can cover it.
+    const bubble = new MachinationsWindow(this._stage, null, machine);
+    bubble.position.set(
+      Math.round(machine.x + machine.unitSize / 2 - MachinationsWindow.WIDTH / 2),
+      Math.round(machine.y - MachinationsWindow.HEIGHT),
+    );
+    this.sheet.addChild(bubble);
+
+    await bubble.showMachinations();
+
+    bubble.removeFromParent();
+    bubble.destroy({ children: true });
   }
 
   // **The fold — precedence made physical.**

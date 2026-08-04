@@ -30,13 +30,17 @@ export class MachineCard extends Container {
     this.addChild(face);
   }
 
-  // How far a tile of `size` sits inside the card once centred on it. Used
+  // How far a tile of this size sits inside the card once centred on it. Used
   // both to hang the card behind a tile and to convert a card's slot in the
   // tray into that tile's resting position, so the two can't drift apart.
-  inset(size) {
+  //
+  // `height` defaults to `width` because most tiles are square — but a
+  // belt-mounted machine is taller than it is wide, and centring it by its width
+  // on both axes would hang it low on the card.
+  inset(width, height = width) {
     return {
-      x: Math.round((this.cardWidth - size) / 2),
-      y: Math.round((this.cardHeight - size) / 2),
+      x: Math.round((this.cardWidth - width) / 2),
+      y: Math.round((this.cardHeight - height) / 2),
     };
   }
 }

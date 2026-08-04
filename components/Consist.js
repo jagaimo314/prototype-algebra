@@ -47,7 +47,13 @@ export class Consist extends Container {
 
   // Reconciles the row to the counts asked for, then lays it out. Members that
   // survive slide to their new places; new ones fade in where they belong.
-  setContents({ crates = 0, units = 0 } = {}, { animate = false } = {}) {
+  //
+  // `fade: false` turns that fade-in off. A row arriving on open deck should fade
+  // up, but a row that is about to be pushed out of a machine's outlet is
+  // revealed by *where it is* — it stands finished inside the pipe and comes out
+  // as the pipe gives it back, so a fade running underneath would have it
+  // materialising twice.
+  setContents({ crates = 0, units = 0 } = {}, { animate = false, fade = true } = {}) {
     const arrivals = [];
 
     while (this._crates.length < crates) arrivals.push(this._push(this._crates, this._makeCrate()));
@@ -55,8 +61,9 @@ export class Consist extends Container {
     while (this._units.length < units) arrivals.push(this._push(this._units, this._makeUnit()));
     while (this._units.length > units) this._discard(this._units.pop());
 
-    return this._layOut({ animate, arrivals });
+    return this._layOut({ animate, arrivals, fade });
   }
+
 
   _push(into, member) {
     into.push(member);
@@ -84,28 +91,33 @@ export class Consist extends Container {
 
   // A Crate stands on its own base and a Tile hangs from its top-left, so each
   // kind gets its own vertical treatment against the same deck line at y = 0.
-  _layOut({ animate = false, arrivals = [] } = {}) {
+  _layOut({ animate = false, arrivals = [], fade = true } = {}) {
     let x = -this.consistWidth / 2;
     const settling = [];
 
     for (const crate of this._crates) {
-      settling.push(this._place(crate, x + Crate.WIDTH / 2, 0, { animate, arrivals }));
+      settling.push(this._place(crate, x + Crate.WIDTH / 2, 0, { animate, arrivals, fade }));
       x += Crate.WIDTH;
     }
 
     for (const unit of this._units) {
-      settling.push(this._place(unit, x, -UnitTile.SIZE, { animate, arrivals }));
+      settling.push(this._place(unit, x, -UnitTile.SIZE, { animate, arrivals, fade }));
       x += UnitTile.SIZE;
     }
 
     return Promise.all(settling);
   }
 
-  _place(member, x, y, { animate, arrivals }) {
+  _place(member, x, y, { animate, arrivals, fade = true }) {
     if (!animate || arrivals.includes(member)) {
       member.position.set(x, y);
 
       if (!arrivals.includes(member)) return Promise.resolve();
+
+      if (!fade) {
+        member.alpha = 1;
+        return Promise.resolve();
+      }
 
       member.alpha = 0;
       return tween(member, { alpha: 1 }, Consist.FADE_IN_MS);

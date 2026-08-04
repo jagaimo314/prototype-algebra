@@ -14,6 +14,12 @@ export class MachineTile extends Tile {
   // number, cannot drift from it.
   static SIZE = MachineDrawing.RUN_SIZE;
 
+  // A **mounted** machine is not square. Its width is still SIZE, because that is
+  // the cell pitch and a cell has to be exactly one machine wide — but its body
+  // carries on down to the belt's underside, so it stands taller than it is wide.
+  // Read off the drawing for the same reason SIZE is.
+  static MOUNTED_HEIGHT = MachineDrawing.RUN_HEIGHT;
+
   // How many charges the machine's magazine can be loaded with. The tube only
   // has the body's inner height to stand in, so this is a drawing limit, not a
   // rule about arithmetic.
@@ -21,10 +27,6 @@ export class MachineTile extends Tile {
 
   static SHED_DURATION_MS = 180;
 
-  // How far a spent machine fades. It has done its work and cannot run again, so
-  // it drops back into the drawing rather than leaving — what it did is still
-  // part of the expression and has to stay legible.
-  static SPENT_ALPHA = 0.3;
   static SPEND_DURATION_MS = 260;
 
   // Where the operand block stands: centred over the tile, its base just clear of
@@ -41,8 +43,12 @@ export class MachineTile extends Tile {
   // is the value I am holding", and only the second can be reached into by the
   // machine downstream. The conveyor board wants the operand; main.js and
   // animation-test.js still want the magazine.
-  constructor(stage, { legs = true, operand = false } = {}) {
-    super(stage, { unitSize: MachineTile.SIZE, legs });
+  //
+  // `mounted: true` carries the body down to the belt's underside — see
+  // MachineDrawing. It travels through the option bag alongside `legs` for the
+  // same reason, and it is what makes `tileHeight` differ from `unitSize`.
+  constructor(stage, { legs = true, operand = false, mounted = false } = {}) {
+    super(stage, { unitSize: MachineTile.SIZE, legs, mounted });
     this.machineFunction = null;
     this.magazine = null;
     this.operand = null;
@@ -59,17 +65,36 @@ export class MachineTile extends Tile {
     return (MachineDrawing.portLine() * size) / MachineDrawing.NOMINAL;
   }
 
+  // Where the two mouths are, measured from the tile's own left edge. Same shape
+  // as portOffset, and for the same reason: the run feeds a row in at one and
+  // pushes the result out of the other, so these cannot be allowed to drift from
+  // the pipes the drawing actually draws.
+  static inletOffset(size = MachineTile.SIZE) {
+    return (MachineDrawing.inletMouth() * size) / MachineDrawing.NOMINAL;
+  }
+
+  static outletOffset(size = MachineTile.SIZE) {
+    return (MachineDrawing.outletMouth() * size) / MachineDrawing.NOMINAL;
+  }
+
   // Two layers: a content layer for whatever Tile is passing through, then the
   // machine drawn on top of it. The drawing's paper-coloured fills are what
   // conceal a carrier once it has travelled inside the body, which is why the
   // sprite's old back/front split is no longer needed.
-  _createVisual({ legs = true } = {}) {
+  // `tileHeight` is set here rather than in the constructor because this runs
+  // from Tile's constructor, before any field of this class has been assigned —
+  // the same reason `legs` and `mounted` have to arrive through the option bag.
+  // Everything that needs the tile's box (hitAreas, the tray card's inset) reads
+  // this rather than assuming `unitSize` on both axes.
+  _createVisual({ legs = true, mounted = false } = {}) {
     const layers = new Container();
 
     this.contentLayer = new Container();
     layers.addChild(this.contentLayer);
 
-    layers.addChild(new MachineDrawing({ size: this.unitSize, legs }));
+    layers.addChild(new MachineDrawing({ size: this.unitSize, legs, mounted }));
+
+    this.tileHeight = mounted ? MachineTile.MOUNTED_HEIGHT : this.unitSize;
 
     return layers;
   }
@@ -133,11 +158,26 @@ export class MachineTile extends Tile {
     this.operand?.setCount(number);
   }
 
-  // Spent: it has run and will not run again. Alpha rather than a colour wash,
-  // so it recedes without joining the correct/incorrect vocabulary — a machine
-  // that has done its job is not a verdict on anything.
+  // Spent: it has run and will not run again.
+  //
+  // **The machine stays fully opaque; what it was carrying is what goes.** The
+  // plate goes blank and the operand block empties, so a spent machine reads as
+  // one whose contents have been handed over — which is exactly what happened.
+  // Fading the whole tile said something else: a dimmed machine reads as absent
+  // or disabled, when the machine is still very much standing in the run and its
+  // work is still part of the expression.
+  //
+  // The two are hidden rather than destroyed. `machineFunction` is where the
+  // operator and number live, and the ledger reads them back off a spent station
+  // when it rewrites its rows.
   spend() {
-    return tween(this, { alpha: MachineTile.SPENT_ALPHA }, MachineTile.SPEND_DURATION_MS);
+    const carried = [this.machineFunction, this.operand].filter(Boolean);
+
+    return Promise.all(
+      carried.map((part) => tween(part, { alpha: 0 }, MachineTile.SPEND_DURATION_MS)),
+    ).then(() => {
+      for (const part of carried) part.visible = false;
+    });
   }
 
   // A run spends everything the machine was loaded with, so once applyMachine
@@ -157,7 +197,7 @@ export class MachineTile extends Tile {
   // card's graphics alone would leave the machine as the only grabbable part —
   // the card would look draggable everywhere and only work in the middle.
   attachCard(card) {
-    const inset = card.inset(this.unitSize);
+    const inset = card.inset(this.unitSize, this.tileHeight);
     card.position.set(-inset.x, -inset.y);
     this.addChildAt(card, 0);
     this.card = card;
@@ -174,7 +214,7 @@ export class MachineTile extends Tile {
     this.card = null;
 
     // Back to the machine's own footprint now that there's no card around it.
-    this.hitArea = new Rectangle(0, 0, this.unitSize, this.unitSize);
+    this.hitArea = new Rectangle(0, 0, this.unitSize, this.tileHeight);
 
     return tween(card, { alpha: 0 }, MachineTile.SHED_DURATION_MS).then(() => {
       this.removeChild(card);

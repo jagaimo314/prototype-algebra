@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { Crate } from './Crate.js';
+import { ConveyorBelt } from './ConveyorBelt.js';
 import { theme } from '../theme.js';
 
 // The machine, drawn as patent-style line art rather than a sprite: hopper,
@@ -13,10 +14,16 @@ import { theme } from '../theme.js';
 //
 // `legs: false` draws the machine without its legs and feet, for one standing in
 // a conveyor cell. A machine is placed so its port line lands on the crate's
-// centreline, which puts everything below the body two pixels under the deck —
-// so the legs would be inside the conveyor loop, on top of the idlers. Left off,
-// the body simply stops at the deck and the chain band closes over it, and the
-// machine reads as mounted into the run rather than standing beside it.
+// centreline, which puts everything below the body under the deck — so the legs
+// would be inside the conveyor loop, on top of the idlers.
+//
+// `mounted: true` goes with it: the body is carried down to the belt's own
+// underside instead of stopping just below the deck. A belt-mounted machine
+// stands *in* the run, and the run is broken where it stands — so the machine is
+// what closes that stretch, and a body floating above the break reads as a hole
+// with something hanging over it rather than as a machine plugged into the line.
+// Only the body's lower edge moves; the ports, hopper and plate stay exactly
+// where they are authored, so the port line still lands on the crate.
 export class MachineDrawing extends Container {
   static NOMINAL = 128;
 
@@ -39,6 +46,26 @@ export class MachineDrawing extends Container {
   // being resized.
   static PORT_HEIGHT = (Crate.HEIGHT * this.NOMINAL) / this.RUN_SIZE;
 
+  // How deep the conveyor hangs below the deck it carries: the underside of the
+  // chain band, which is the belt's own visible bottom. The return rollers hang
+  // lower still, but they are slung under the run rather than part of its mass.
+  static BELT_DEPTH = ConveyorBelt.OUTER_RADIUS * 2;
+
+  // Where a **mounted** machine's base sits, in NOMINAL units — level with that
+  // underside, so the machine and the belt it interrupts stop on the same line.
+  //
+  // Derived exactly the way PORT_HEIGHT is, and for the same reason. The port
+  // line is fixed at PORT_Y; below it the machine has to cover half a crate (to
+  // the deck) and then the belt's whole depth, and both of those are sheet
+  // pixels — so they scale up by NOMINAL/RUN_SIZE to be authored here. Written
+  // flat, this would quietly stop reaching the deck the moment either part is
+  // resized.
+  static RUN_BASE = this.PORT_Y + ((Crate.HEIGHT / 2 + this.BELT_DEPTH) * this.NOMINAL) / this.RUN_SIZE;
+
+  // The same number in sheet pixels: what a mounted machine's height actually is
+  // when it is drawn at RUN_SIZE. MachineTile reads this back off.
+  static RUN_HEIGHT = (this.RUN_BASE * this.RUN_SIZE) / this.NOMINAL;
+
   static INLET = { x: 4, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };
   static OUTLET = { x: 100, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };
   static FLANGE_INSET = 2; // how far the flange sits back from the open end
@@ -58,10 +85,10 @@ export class MachineDrawing extends Container {
   static DETAIL_WIDTH = 1.4;
   static HAIRLINE_WIDTH = 0.9;
 
-  constructor({ size = MachineDrawing.NOMINAL, legs = true } = {}) {
+  constructor({ size = MachineDrawing.NOMINAL, legs = true, mounted = false } = {}) {
     super();
     this.scale.set(size / MachineDrawing.NOMINAL);
-    this._draw({ legs });
+    this._draw({ legs, mounted });
   }
 
   // Where the operator plate's centre sits, in NOMINAL units — MachineTile
@@ -69,6 +96,13 @@ export class MachineDrawing extends Container {
   static plateCentre() {
     const { PLATE } = MachineDrawing;
     return { x: PLATE.x + PLATE.width / 2, y: PLATE.y + PLATE.height / 2 };
+  }
+
+  // The inlet's open end, in NOMINAL units: the one place cargo can enter the
+  // machine. The conveyor run hides each member of a row as it reaches this
+  // line, so a row is never drawn lying across the machine's face.
+  static inletMouth() {
+    return MachineDrawing.INLET.x;
   }
 
   // The outlet's open end, in NOMINAL units: the one place output can leave
@@ -86,10 +120,15 @@ export class MachineDrawing extends Container {
     return MachineDrawing.PORT_Y;
   }
 
-  _draw({ legs: drawLegs = true } = {}) {
+  _draw({ legs: drawLegs = true, mounted = false } = {}) {
     const { BODY, PLATE, OUTLINE_WIDTH, DETAIL_WIDTH } = MachineDrawing;
     const paper = theme.sheet;
     const ink = theme.line;
+
+    // The one dimension a mounted machine changes. Everything else is authored
+    // where it always was, so the ports stay on the crate's centreline and the
+    // plate and hopper do not move.
+    const bodyHeight = mounted ? MachineDrawing.RUN_BASE - BODY.y : BODY.height;
 
     // --- inlet and outlet stubs, with a flange at each open end ---
     const { INLET, OUTLET, FLANGE_INSET, FLANGE_OVERHANG } = MachineDrawing;
@@ -132,13 +171,13 @@ export class MachineDrawing extends Container {
     this.addChild(hopper);
 
     // --- body ---
-    const body = new Graphics().roundRect(BODY.x, BODY.y, BODY.width, BODY.height, 3).fill(paper);
+    const body = new Graphics().roundRect(BODY.x, BODY.y, BODY.width, bodyHeight, 3).fill(paper);
     this.addChild(body);
 
-    this.addChild(this._buildHatching());
+    this.addChild(this._buildHatching(bodyHeight));
 
     const bodyOutline = new Graphics()
-      .roundRect(BODY.x, BODY.y, BODY.width, BODY.height, 3)
+      .roundRect(BODY.x, BODY.y, BODY.width, bodyHeight, 3)
       .stroke({ width: OUTLINE_WIDTH, color: ink, join: 'round' });
     this.addChild(bodyOutline);
 
@@ -152,9 +191,9 @@ export class MachineDrawing extends Container {
 
   // 45° hatching down the body's left edge, the drafting shorthand for a cut
   // or shaded face. Drawn long and clipped, since Pixi has no hatch fill.
-  _buildHatching() {
+  _buildHatching(height = MachineDrawing.BODY.height) {
     const { BODY, HATCH_WIDTH, HATCH_STEP, HAIRLINE_WIDTH } = MachineDrawing;
-    const span = BODY.height;
+    const span = height;
 
     const hatch = new Graphics();
     for (let x = BODY.x - span; x <= BODY.x + HATCH_WIDTH; x += HATCH_STEP) {
@@ -162,7 +201,7 @@ export class MachineDrawing extends Container {
     }
     hatch.stroke({ width: HAIRLINE_WIDTH, color: theme.line, alpha: 0.5 });
 
-    const clip = new Graphics().rect(BODY.x, BODY.y, HATCH_WIDTH, BODY.height).fill(0xffffff);
+    const clip = new Graphics().rect(BODY.x, BODY.y, HATCH_WIDTH, height).fill(0xffffff);
     hatch.mask = clip;
 
     const group = new Container();
