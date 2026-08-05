@@ -7,9 +7,10 @@ import { theme } from '../theme.js';
 // running value, where the earlier design spread a value across a row of tiles.
 //
 // It is **not** a `Tile`, because nothing on the belt is draggable — the only
-// thing the player places is a machine. (It used to be excluded on the grounds
-// that `Tile` demanded a power-of-two `unitSize`; that constraint is gone, so if
-// crates ever do need dragging, subclassing Tile is now open.)
+// thing the player places is a machine. Where a crate does have to be dragged,
+// `VariableTile` composes one of these rather than subclassing or redrawing it:
+// the drag behaviour is the tile's, the face is this, and the unknown keeps a
+// single drawing wherever it appears.
 //
 // Local origin is **bottom-centre**, so `crate.position.set(...belt.cellCentre(i))`
 // stands it in the cell with no offset arithmetic: the belt reports its deck at
@@ -27,19 +28,43 @@ export class Crate extends Container {
 
   static FRAME_INSET = 5; // rails and corner posts stand this far in
 
+  // How the panel is braced. The single diagonal is what makes a box read as a
+  // crate; the other two exist because a crate is also the board's drawing of a
+  // *value*, and a variable drawn without a symbol needs its face to say
+  // something. `NONE` clears the field for a label standing in the middle of it.
+  static BRACE = { SINGLE: 'single', CROSS: 'cross', NONE: 'none' };
+
   static LABEL_FONT_SIZE = 10;
-  // Off-centre, in the clear triangle above the diagonal brace. A stencil sits
-  // where the boards leave room for it, not in the middle of the panel.
-  static LABEL_OFFSET = { x: -0.2, y: -0.67 }; // as fractions of width / height
+  // Where the label sits. `STENCIL` is off-centre, in the clear triangle above
+  // the diagonal brace — a stencil goes where the boards leave room for it, not
+  // in the middle of the panel. `CENTRE` is for a braceless crate, which has no
+  // diagonal to keep clear of.
+  static LABEL_PLACEMENT = { STENCIL: 'stencil', CENTRE: 'centre' };
+  // As fractions of width / height, against the bottom-centre origin — so the
+  // middle of the panel is half its height up.
+  static LABEL_OFFSET = {
+    [Crate.LABEL_PLACEMENT.STENCIL]: { x: -0.2, y: -0.67 },
+    [Crate.LABEL_PLACEMENT.CENTRE]: { x: 0, y: -0.5 },
+  };
 
   static OUTLINE_WIDTH = 2.2;
   static DETAIL_WIDTH = 1.3;
+  // The cross is a statement rather than a detail — it is standing in for a
+  // symbol — so it is drawn heavier than the frame it lies inside.
+  static CROSS_WIDTH = 3;
 
-  constructor({ label, width = Crate.WIDTH, height = Crate.HEIGHT } = {}) {
+  constructor({
+    label,
+    width = Crate.WIDTH,
+    height = Crate.HEIGHT,
+    brace = Crate.BRACE.SINGLE,
+    labelPlacement = Crate.LABEL_PLACEMENT.STENCIL,
+  } = {}) {
     super();
 
     this.crateWidth = width;
     this.crateHeight = height;
+    this.brace = brace;
 
     this._drawBody();
 
@@ -51,7 +76,8 @@ export class Crate extends Container {
       resolution: textResolution(),
     });
     this._label.anchor.set(0.5);
-    this._label.position.set(width * Crate.LABEL_OFFSET.x, height * Crate.LABEL_OFFSET.y);
+    const offset = Crate.LABEL_OFFSET[labelPlacement];
+    this._label.position.set(width * offset.x, height * offset.y);
     this.addChild(this._label);
 
     this.setLabel(label);
@@ -104,12 +130,36 @@ export class Crate extends Container {
       .lineTo(left + inset, 0)
       .moveTo(left + w - inset, top)
       .lineTo(left + w - inset, 0)
-      // the diagonal brace, which is what makes it read as a crate rather than
-      // a box, and which the stencil has to stay clear of
-      .moveTo(left + inset, -inset)
-      .lineTo(left + w - inset, top + inset)
       .stroke({ width: DETAIL_WIDTH, color: theme.line });
 
     this.addChild(frame);
+    this._drawBrace(left, top, w, h);
+  }
+
+  // The braces run corner to corner of the *framed* field — inside the rails and
+  // posts — so whichever is drawn lands on the same four points the single one
+  // always has.
+  _drawBrace(left, top, w, h) {
+    const { FRAME_INSET: inset, DETAIL_WIDTH, CROSS_WIDTH, BRACE } = Crate;
+    if (this.brace === BRACE.NONE) return;
+
+    const x1 = left + inset;
+    const x2 = left + w - inset;
+    const y1 = top + inset;
+    const y2 = -inset;
+
+    // Bottom-left to top-right: the one that makes a box read as a crate rather
+    // than a box, and the one the stencil has to stay clear of.
+    const brace = new Graphics().moveTo(x1, y2).lineTo(x2, y1);
+
+    if (this.brace === BRACE.CROSS) brace.moveTo(x1, y1).lineTo(x2, y2);
+
+    brace.stroke({
+      width: this.brace === BRACE.CROSS ? CROSS_WIDTH : DETAIL_WIDTH,
+      color: theme.line,
+      cap: 'round',
+    });
+
+    this.addChild(brace);
   }
 }

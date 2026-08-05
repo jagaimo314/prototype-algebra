@@ -111,6 +111,15 @@ export class ConveyorBelt extends Container {
     return this.axisY + ConveyorBelt.STRINGER.drop + ConveyorBelt.STRINGER.height;
   }
 
+  // The lowest thing the belt draws, measured down from the deck: the underside
+  // of a return roller, which hangs below the band, the barrels and the stringer
+  // alike. Anything that has to fit a belt *into* something reads this rather
+  // than adding the statics up itself — see MachinationsWindow, which stands one
+  // clear of the bottom of its bubble.
+  get depth() {
+    return this.axisY + ConveyorBelt.OUTER_RADIUS + ConveyorBelt.RETURN_ROLLER_RADIUS * 2;
+  }
+
   // x of the left and right barrel axes, in local units.
   get tailX() {
     return ConveyorBelt.OUTER_RADIUS;

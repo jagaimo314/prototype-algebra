@@ -1,11 +1,11 @@
 import { Application, Container } from 'pixi.js';
-import { MachineTile } from './components/MachineTile.js';
-import { MachineFunction } from './components/MachineFunction.js';
-import { ValueTile } from './components/ValueTile.js';
-import { VariableTile } from './components/VariableTile.js';
-import { checkMachineAdjacency } from './utils/machineAdjacency.js';
-import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
-import { theme } from './theme.js';
+import { MachineTile } from '../components/MachineTile.js';
+import { MachineFunction } from '../components/MachineFunction.js';
+import { ValueTile } from '../components/ValueTile.js';
+import { VariableTile } from '../components/VariableTile.js';
+import { checkMachineAdjacency } from '../utils/machineAdjacency.js';
+import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
+import { theme } from '../theme.js';
 
 // A standalone harness for debugging a single machine's popup animation in
 // isolation, without dragging tiles through the full game. Each rig gets its

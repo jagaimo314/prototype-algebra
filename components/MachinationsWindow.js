@@ -1,7 +1,9 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from '../theme.js';
+import { ConveyorBelt } from './ConveyorBelt.js';
 import { Magazine } from './Magazine.js';
 import { MachineDrawing } from './MachineDrawing.js';
+import { UnitTile } from './UnitTile.js';
 import { tween } from '../utils/animate.js';
 
 // A paper "bubble" that pops up over a MachineTile to show that its
@@ -11,13 +13,28 @@ export class MachinationsWindow extends Container {
   static WIDTH = 320;
   static HEIGHT = 200;
 
-  static CONVEYOR_BELT_HEIGHT = 16;
-  static CONVEYOR_BELT_CORNER_RADIUS = 8;
   static CORNER_RADIUS = 20;
   static BUBBLE_COLOR = theme.sheet;
   static BUBBLE_BORDER_COLOR = theme.line;
   static BUBBLE_BORDER_WIDTH = 2;
-  static CONVEYOR_BELT_COLOR = theme.sheetEdge;
+
+  // **The belt inside the bubble is the board's own `ConveyorBelt`**, not a bar
+  // drawn to look like one. What a machine is doing to a row should be drawn in
+  // the same hand as the run the row came off, and there is no second drawing of
+  // a conveyor to keep in step.
+  //
+  // It is **scaled to half**, which is what fits a run with barrels, flights and
+  // return rollers inside a 320 x 200 bubble. Everything halves with it, line
+  // weights included, so the mechanism reads as lighter than the bubble around
+  // it — correct for something this size, and the reason to reach for an
+  // instance-level radius instead would be if it ever stopped reading at all.
+  //
+  // `cells` is a count and `clearance` is the gap left under the belt's lowest
+  // part, so the run no longer sits *in* the bubble's bottom edge. The pitch is
+  // derived rather than chosen: it is whatever makes the drawn belt exactly the
+  // bubble's width, so the run reaches both edges however many cells it is cut
+  // into.
+  static BELT = { scale: 0.5, cells: 10, clearance: 6 };
 
   static DOT_COLOR = theme.line;
   static DOT_RADIUS = 8;
@@ -27,8 +44,12 @@ export class MachinationsWindow extends Container {
 
   // The machine's magazine, repeated large against the bubble's right edge so
   // the charge being spent is visible while the work that spends it happens.
-  // Its floor clears the belt, so units crossing to the exit never run over it.
-  static MAGAZINE = { right: 22, floor: 148, width: 26, pitch: 12 };
+  //
+  // **Its floor is derived from the deck**, not written down: it has to clear a
+  // carrier standing on the belt by `lift`, or a unit crossing to the exit runs
+  // over the gauge. That relationship used to be a literal that happened to
+  // hold, and raising the belt is exactly the change that would have broken it.
+  static MAGAZINE = { right: 22, lift: 4, width: 26, pitch: 12 };
 
   // Defaults for the exit sequence; subclasses override the first two to tune
   // their own pacing, and `this.constructor` is what _emergeFromMachine reads.
@@ -46,8 +67,7 @@ export class MachinationsWindow extends Container {
     this.machineTile = machineTile;
     this.machineFunction = machineTile ? machineTile.machineFunction : null;
 
-    const { WIDTH, HEIGHT, CORNER_RADIUS, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS, BUBBLE_COLOR, CONVEYOR_BELT_COLOR } =
-      MachinationsWindow;
+    const { WIDTH, HEIGHT, CORNER_RADIUS, BUBBLE_COLOR } = MachinationsWindow;
 
     const bubble = new Graphics()
       .roundRect(0, 0, WIDTH, HEIGHT, CORNER_RADIUS)
@@ -55,12 +75,8 @@ export class MachinationsWindow extends Container {
       .stroke({ width: MachinationsWindow.BUBBLE_BORDER_WIDTH, color: MachinationsWindow.BUBBLE_BORDER_COLOR });
     this.addChild(bubble);
 
-    const beltY = HEIGHT - CONVEYOR_BELT_HEIGHT;
-    const conveyorBelt = new Graphics()
-      .roundRect(0, beltY, WIDTH, CONVEYOR_BELT_HEIGHT, CONVEYOR_BELT_CORNER_RADIUS)
-      .fill(CONVEYOR_BELT_COLOR);
-    this.addChild(conveyorBelt);
-    this.conveyorBeltY = beltY;
+    this.conveyorBelt = this._buildConveyorBelt();
+    const beltY = this.conveyorBeltY;
 
     // Take ownership of the actual input tile (not a copy) so it's the one
     // that travels through the belt/extruder sequence and exits the machine;
@@ -76,8 +92,33 @@ export class MachinationsWindow extends Container {
     this.magazine = this.machineFunction ? this._buildMagazine() : null;
   }
 
+  // A run the width of the bubble, standing clear of its bottom edge.
+  //
+  // The belt's own origin is its deck, so positioning it *is* setting the line
+  // cargo stands on — `conveyorBeltY` stays the deck line every subclass already
+  // measures against, and `_restY` needs no change.
+  _buildConveyorBelt() {
+    const { WIDTH, HEIGHT, BELT } = MachinationsWindow;
+
+    // What the drawn belt has to be in its own units to come out the bubble's
+    // width once scaled, less the barrel that overhangs each axis.
+    const span = WIDTH / BELT.scale - ConveyorBelt.OUTER_RADIUS * 2;
+
+    const belt = new ConveyorBelt({ cells: BELT.cells, cellPitch: span / BELT.cells });
+    belt.scale.set(BELT.scale);
+
+    this.conveyorBeltY = HEIGHT - BELT.clearance - belt.depth * BELT.scale;
+    belt.position.set(0, this.conveyorBeltY);
+    this.addChild(belt);
+
+    return belt;
+  }
+
   _buildMagazine() {
-    const { right, floor, width, pitch } = MachinationsWindow.MAGAZINE;
+    const { right, lift, width, pitch } = MachinationsWindow.MAGAZINE;
+    // Clear of anything standing on the deck, so a unit on its way to the exit
+    // passes under the gauge rather than through it.
+    const floor = this.conveyorBeltY - UnitTile.SIZE - lift;
 
     const magazine = new Magazine({
       capacity: this.machineFunction.number,

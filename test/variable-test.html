@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>prototype-algebra — animation test</title>
+  <title>prototype-algebra — variable test</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: #1a1a1a; }
+    body { background: #1a1a1a; overflow: hidden; }
     #app { display: block; }
+    canvas { display: block; }
     #controls {
       position: fixed;
       top: 16px;
@@ -32,11 +33,10 @@
 </head>
 <body>
   <div id="controls">
-    <button id="reset-addition">Reset Addition</button>
-    <button id="reset-multiplication">Reset Multiplication</button>
-    <button id="reset-variable">Reset Variable</button>
+    <button id="play">Play</button>
+    <button id="toggle-display">Display mode</button>
   </div>
   <div id="app"></div>
-  <script type="module" src="/animation-test.js"></script>
+  <script type="module" src="./variable-test.js"></script>
 </body>
 </html>

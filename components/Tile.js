@@ -32,6 +32,14 @@ export class Tile extends Container {
     this.on('pointerupoutside', this._onDragEnd, this);
   }
 
+  // The stage this tile listens to while it is being dragged. Exposed because
+  // anything that makes *more* tiles on a tile's behalf — see
+  // utils/convertVariable.js — needs the same one, and reaching into `_stage`
+  // from outside would be worse than saying so.
+  get stage() {
+    return this._stage;
+  }
+
   // Subclasses override this to swap in their own UI (e.g. a sprite) while
   // keeping the drag/drop/snap behavior defined here.
   _createVisual({ color }) {

@@ -10,7 +10,7 @@ import { BOARD } from './layout.js';
 // mounts the same board as the drawing a customer's docket opens. This file is
 // what is left over: an app, the scene, and the fixed-board scaling. It stays
 // as its own page because iterating on the belt is much cheaper without a room
-// around it — the same reason sandbox.html and animation-test.html exist.
+// around it — the same reason the harnesses exist.
 
 const app = new Application();
 

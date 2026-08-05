@@ -1,6 +1,17 @@
+// **DEPRECATED — nothing imports this.** `main.js` played these on the
+// single-station board behind `index.html`, and that board has been retired.
+// The live board is fed by `requests.js` instead, which states a request as
+// `{ in, out }` collections rather than as an expression to match.
+//
+// Kept for the **authoring shape**, which is the part that was working: a level
+// is a line of plain data, so levels can be written, reordered or generated
+// without touching the board, and `math` says what a level *is* in the notation
+// the game is teaching. A chapter list will need both of those, and `requests.js`
+// currently has neither — it says what a customer wants, not what a lesson is.
+//
 // The level list. Plain data only — no Pixi, no behaviour — so levels can be
 // authored, reordered or generated without touching the board. puzzle.js reads
-// this shape; main.js plays it.
+// this shape.
 //
 //   math       the expression the level asks for, written against `x`
 //   x          the value the input carries

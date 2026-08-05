@@ -142,7 +142,15 @@ export class MultiplicationWindow extends MachinationsWindow {
       // value stamps copies of its value, a variable stamps variables, and the
       // resulting row *is* the product — three copies of `x` is 3x. Hardcoding
       // a UnitTile here would break every input type except a plain unit.
-      const stamped = new tile.constructor(this._stage, { color: originalColor, value: originalValue });
+      const stamped = new tile.constructor(this._stage, {
+        color: originalColor,
+        value: originalValue,
+        // Carried for the same reason as `value`: a VariableTile draws itself
+        // two ways, and a copy that fell back to the default would come out of
+        // the machine stating itself differently from what went in. `undefined`
+        // for every other tile class, which is what they already expect.
+        displayMode: tile.displayMode,
+      });
       stamped.eventMode = 'none';
       stamped.x = stampX;
       stamped.y = this._restY(stamped);

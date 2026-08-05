@@ -3,6 +3,16 @@ import { UnitTile } from './UnitTile.js';
 import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
+// **DEPRECATED — nothing puts one on the board.** `main.js` was its only caller
+// and that board has been retired, so no page currently draws it.
+//
+// It is deprecated, not wrong: the sheet says nothing about what a carrier is
+// worth now, and that is a **gap** rather than a decision. The conveyor board
+// has never had a key, and the request bubble states a request in carriers on
+// the assumption that the reader already knows what one is. Whatever answers
+// that — this, put back on the sheet, or something that also has to explain a
+// crossed crate (see `VariableLegend`) — this is the shape it starts from.
+//
 // A static reference shown once, in the sheet's top margin: what a plain
 // carrier (unlabelled) is worth.
 export class Legend extends Container {

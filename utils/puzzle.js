@@ -1,3 +1,14 @@
+// **DEPRECATED — nothing imports this.** It read the levels in `puzzles.js` for
+// the single-station board on `index.html`, which has been retired; the live
+// board states its goal as a request (`requests.js`, `utils/request.js`) and
+// grades the collection that comes off the run, not a row of tiles.
+//
+// Kept because the *grading* question it answers is not settled — `isCorrect`
+// here checks what the row is worth rather than which card was played, which is
+// the rule a chapter list will still need — and because `parsePuzzle` is the one
+// place that turns written algebra ("x*3") into an operator and a number. Delete
+// it once whatever replaces the level list has its own answer to both.
+//
 // Reads the plain-data levels in puzzles.js into the shape the board needs,
 // and grades a finished run against them.
 

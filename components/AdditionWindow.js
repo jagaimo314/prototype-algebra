@@ -11,6 +11,20 @@ import { tween } from '../utils/animate.js';
 // CLAUDE.md), so extruding plain UnitTiles is correct for every input type —
 // "+3" means three more units on the belt whatever arrived. A variable input
 // leaves as [x, 1, 1, 1], which is exactly x + 3.
+//
+// **KNOWN: this sequence does not read correctly on a drawn conveyor.** The
+// bubble's belt used to be a plain bar; it is now the board's own
+// `ConveyorBelt`, with flights and a rotation arrow, so it states that the deck
+// is *running*. This animation has the arriving value standing still on that
+// deck while unit after unit lands beside it and the dropped row shifts right —
+// and a thing standing still on a running belt is not something a drawing can
+// mean. The value cannot move, either: it is the term the row is being built
+// around, and sliding it would say it had been carried off.
+//
+// So the belt now says one thing and the choreography says another. Neither is
+// wrong on its own and **the fix is not to make the value travel** — it is to
+// find a way to show "the deck is working, and this stays put" that a reader can
+// take in. Undecided; see the rough edges in CLAUDE.md.
 export class AdditionWindow extends MachinationsWindow {
   static EXTRUDER_PIPE_WIDTH = 32;
   static EXTRUDER_PIPE_HEIGHT = 12;
