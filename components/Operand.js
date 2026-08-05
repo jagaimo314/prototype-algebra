@@ -41,6 +41,26 @@ export class Operand extends Container {
     this.setCount(count);
   }
 
+  // How big a block of `count` boxes stands, measured from its own bottom-centre
+  // origin. A fold needs both: the height to know when the block has gone fully
+  // down a hopper, and the width to know when it has gone fully into a pipe.
+  // Static because the caller has to size a parcel it has not built yet.
+  static blockHeight(count) {
+    const rows = Math.ceil(Operand.drawn(count) / Operand.PER_ROW);
+    return rows === 0 ? 0 : rows * Operand.BOX + (rows - 1) * Operand.GAP;
+  }
+
+  static blockWidth(count) {
+    const inRow = Math.min(Operand.drawn(count), Operand.PER_ROW);
+    return inRow === 0 ? 0 : inRow * Operand.BOX + (inRow - 1) * Operand.GAP;
+  }
+
+  // What actually gets drawn for a count, which is not the count itself past
+  // MAX_DRAWN — see the note on that constant.
+  static drawn(count) {
+    return Math.min(Math.max(0, count), Operand.MAX_DRAWN);
+  }
+
   // Rebuilt whole rather than reconciled: an operand changes at most once per
   // run, and a handful of rectangles is cheaper than tracking which box moved.
   setCount(count) {
@@ -50,7 +70,7 @@ export class Operand extends Container {
     this.boxes = [];
     this.removeChildren();
 
-    const drawn = Math.min(Math.max(0, count), Operand.MAX_DRAWN);
+    const drawn = Operand.drawn(count);
     for (let i = 0; i < drawn; i++) this.boxes.push(this._addBox());
 
     this._layOut();

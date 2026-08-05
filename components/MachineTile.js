@@ -77,6 +77,12 @@ export class MachineTile extends Tile {
     return (MachineDrawing.outletMouth() * size) / MachineDrawing.NOMINAL;
   }
 
+  // ...and the hopper's, measured down from the tile's top edge. A fold sends the
+  // operand back down this way and brings it back up the same way.
+  static hopperOffset(size = MachineTile.SIZE) {
+    return (MachineDrawing.hopperMouth() * size) / MachineDrawing.NOMINAL;
+  }
+
   // Two layers: a content layer for whatever Tile is passing through, then the
   // machine drawn on top of it. The drawing's paper-coloured fills are what
   // conceal a carrier once it has travelled inside the body, which is why the

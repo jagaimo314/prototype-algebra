@@ -30,8 +30,10 @@ document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
 
-// No pin: there is nowhere to go back to from here.
-const schematic = new SchematicScene(app.stage, { closable: false });
+// No pin: there is nowhere to go back to from here. The scale is on, which costs
+// the run two cells — three stations instead of four — and is the price of the
+// sheet's right-hand column, the same price the ledger charges.
+const schematic = new SchematicScene(app.stage, { closable: false, tally: true });
 app.stage.addChild(schematic);
 
 // ------------------------------------------------------------ stage scaling
@@ -73,6 +75,7 @@ globalThis.__PROBE__ = {
   get consist() { return schematic.consist; },
   get lever() { return schematic.lever; },
   get ledger() { return schematic.ledger; },
+  get tally() { return schematic.tally; },
   runDrive: () => schematic.runDrive(),
   get contents() { return schematic.contents; },
 };

@@ -65,6 +65,29 @@ export class Consist extends Container {
   }
 
 
+  // Hands the **leading** member — the rightmost, the one at the head of a row
+  // travelling right — over to `into`, keeping it where it is on screen. Modelled
+  // on `Operand.detach`, including the toGlobal/toLocal round-trip without which
+  // the member jumps to wherever its old offset lands in the new space.
+  //
+  // The row is laid out crates first and then units, so the head of it is the
+  // last unit, or the last crate once the units are gone.
+  //
+  // **It deliberately does not lay the row out again.** The survivors have to
+  // stand exactly where they were: the caller is feeding the row through a pipe
+  // one member at a time, and re-centring what is left after each one would drag
+  // the whole row backwards through the mouth it is being fed into.
+  detachLeading(into) {
+    const member = this._units.length ? this._units.pop() : this._crates.pop();
+    if (!member) return null;
+
+    const world = member.getGlobalPosition();
+    into.addChild(member);
+    member.position.copyFrom(into.toLocal(world));
+
+    return member;
+  }
+
   _push(into, member) {
     into.push(member);
     this.addChild(member);

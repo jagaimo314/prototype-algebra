@@ -60,7 +60,7 @@ app.stage.addChild(focusLayer);
 let request = REQUESTS[0];
 let index = 0;
 
-const schematic = new SchematicScene(app.stage, { request, closable: true });
+const schematic = new SchematicScene(app.stage, { request, closable: true, tally: true });
 focusLayer.addChild(schematic);
 
 // ------------------------------------------------------------- the transition

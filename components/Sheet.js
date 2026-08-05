@@ -9,6 +9,12 @@ import { theme } from '../theme.js';
 // Nothing here is blueprint- or schematic-specific — the look comes entirely
 // from the active palette in theme.js.
 export class Sheet extends Container {
+  // How the paper is *ruled*, as opposed to drawn on: the border, the frame
+  // around the drawing area, and any division of the sheet into zones. Anything
+  // that divides the paper should read at this weight rather than inventing its
+  // own — see Tally, which rules the sheet in two.
+  static RULE_WIDTH = 1;
+
   static BORDER_INSET = 10;
   static ZONE_TICK_LENGTH = 5;
   static ZONE_TICK_SPACING = 116;
@@ -45,7 +51,7 @@ export class Sheet extends Container {
     // inside the paper margin. Drawn after the grid so it sits on top.
     const frame = new Graphics()
       .rect(margin, topMargin, this.grid.getPixelWidth(), this.grid.getPixelHeight())
-      .stroke({ width: 1, color: theme.line, alpha: theme.frameAlpha });
+      .stroke({ width: Sheet.RULE_WIDTH, color: theme.line, alpha: theme.frameAlpha });
     this.addChild(frame);
   }
 
@@ -93,7 +99,7 @@ export class Sheet extends Container {
       border.moveTo(right, y).lineTo(right - tick, y);
     }
 
-    border.stroke({ width: 1, color: theme.line, alpha: theme.frameAlpha });
+    border.stroke({ width: Sheet.RULE_WIDTH, color: theme.line, alpha: theme.frameAlpha });
     this.addChild(border);
   }
 

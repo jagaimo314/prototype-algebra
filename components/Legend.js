@@ -6,7 +6,10 @@ import { theme } from '../theme.js';
 // A static reference shown once, in the sheet's top margin: what a plain
 // carrier (unlabelled) is worth.
 export class Legend extends Container {
-  static SWATCH_SIZE = 24;
+  // The key has to be the thing it is a key *to*, so this is read off the tile
+  // rather than written down — the two were separate literals that happened to
+  // agree until the unit grew to a crate's size.
+  static SWATCH_SIZE = UnitTile.SIZE;
   static GAP = 8;
   static FONT_SIZE = 20;
 

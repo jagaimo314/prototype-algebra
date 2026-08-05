@@ -57,16 +57,23 @@ export const PANEL_GAP = 40;
 // came down from 128 to 96 to fit more operations on a run, and the belt has to
 // follow it or the coupling is a comment rather than a fact.
 //
-// **The length depends on whether the ledger is on the sheet.** A belt is
-// `cells * cellPitch + 44` wide, and from x = 40 the sheet's drawing area leaves
-// 920 — so at 96 there is room for nine cells (908) and not ten. The ledger takes
-// the right-hand column, which stops the run at x = 780 and costs it two cells.
+// **The length depends on whether anything is standing in the sheet's
+// right-hand column.** A belt is `cells * cellPitch + 44` wide, and from x = 40
+// the sheet's drawing area leaves 920 — so at 96 there is room for nine cells
+// (908) and not ten. Taking the right-hand column stops the run around x = 780
+// and costs it two cells.
+//
+// Two features want that column and only one may have it: the ledger, and the
+// tally. Hence the name — it is not the ledger's price, it is the column's.
+//
+// The run alternates belt and station, so stations are the odd cells and k
+// operations costs 2k+1 cells: nine cells is four stations, seven is three.
 export const BELT = {
   x: 40,
   deckY: 288,
   cellPitch: MachineTile.SIZE,
-  cells: 7, // with the ledger:    input + 5 operations + exit
-  cellsWithoutLedger: 9, //        input + 7 operations + exit
+  cells: 9, //             input + 4 operations + exit
+  cellsWithColumn: 7, //   input + 3 operations + exit
 };
 
 // Which cell the consist stands in to start. Everything between it and the last
@@ -76,6 +83,16 @@ export const BELT = {
 export const CRATE_CELL = 0;
 
 export const LEDGER = { x: 790, y: 200 };
+
+// The rule that divides the sheet, with the pipe through it and the scale behind
+// it. This is the x of the rule itself — the Tally's own origin is the bore's
+// mouth on that line, at deck level, so it takes `(TALLY.x, BELT.deckY)`
+// unmodified the way a Crate takes a cell centre.
+//
+// It stands clear of the run's right-hand extremity (756 at seven cells) by
+// twelve, which is what the pipe's strokes reach back across — see the Tally,
+// which takes that reach from the last barrel's axis rather than guessing it.
+export const TALLY = { x: 768 };
 
 // The drive lever, bottom-left of the sheet and clear of the run above it. The
 // position is the plate's base at the pivot's centreline, so the lever stands on

@@ -70,6 +70,11 @@ export class MachineDrawing extends Container {
   static OUTLET = { x: 100, y: 64 - this.PORT_HEIGHT / 2, width: 24, height: this.PORT_HEIGHT };
   static FLANGE_INSET = 2; // how far the flange sits back from the open end
   static FLANGE_OVERHANG = 4; // how far it stands proud of the stub
+  // The hopper's open top: where an operand is loaded in, and — during a fold —
+  // where it goes back down and comes back up. Named rather than left as a
+  // literal in the polygon because the run has to aim at it.
+  static HOPPER_MOUTH_Y = 6;
+
   static BODY = { x: 28, y: 28, width: 72, height: 64 };
   static PLATE = { x: 44, y: 44, width: 37, height: 28 };
   static HATCH_WIDTH = 15;
@@ -96,6 +101,13 @@ export class MachineDrawing extends Container {
   static plateCentre() {
     const { PLATE } = MachineDrawing;
     return { x: PLATE.x + PLATE.width / 2, y: PLATE.y + PLATE.height / 2 };
+  }
+
+  // The hopper's open top, in NOMINAL units: the one place an operand can go in
+  // or come out. A fold's boxes are clipped to this line, so they are seen to
+  // drop into the mouth rather than through the roof of the body.
+  static hopperMouth() {
+    return MachineDrawing.HOPPER_MOUTH_Y;
   }
 
   // The inlet's open end, in NOMINAL units: the one place cargo can enter the
@@ -165,7 +177,8 @@ export class MachineDrawing extends Container {
     }
 
     // --- hopper ---
-    const hopperPoints = [48, 6, 80, 6, 80, 12, 88, 28, 40, 28, 48, 12];
+    const mouth = MachineDrawing.HOPPER_MOUTH_Y;
+    const hopperPoints = [48, mouth, 80, mouth, 80, 12, 88, 28, 40, 28, 48, 12];
     const hopper = new Graphics().poly(hopperPoints).fill(paper);
     hopper.poly(hopperPoints).stroke({ width: OUTLINE_WIDTH, color: ink, join: 'round' });
     this.addChild(hopper);

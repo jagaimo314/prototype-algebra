@@ -11,6 +11,7 @@ import { Crate } from '../components/Crate.js';
 import { Consist } from '../components/Consist.js';
 import { DriveLever } from '../components/DriveLever.js';
 import { Ledger } from '../components/Ledger.js';
+import { Tally } from '../components/Tally.js';
 import { SheetPin } from '../components/SheetPin.js';
 import { RequestBubble } from '../components/RequestBubble.js';
 import { UnitTile } from '../components/UnitTile.js';
@@ -25,6 +26,7 @@ import {
   BELT,
   CRATE_CELL,
   LEDGER,
+  TALLY,
   LEVER,
   PIN,
   CARD,
@@ -73,8 +75,11 @@ export class SchematicScene extends Container {
   // that has to be *read* — it is the whole of why the order came out the way it
   // did.
   static FOLD_TRAVEL_MS = 520;
-  static FOLD_STAGGER_MS = 70;
   static FOLD_SETTLE_MS = 240;
+
+  // Down the hopper and back up it. Short legs — a couple of dozen pixels — so
+  // this is a duration rather than a speed, unlike the horizontal ones.
+  static FOLD_HOPPER_MS = 300;
 
   // Which way the deck runs. Only the rotation arrows change — the whole point
   // of the apparatus is that the inverse costs nothing to draw.
@@ -112,9 +117,17 @@ export class SchematicScene extends Container {
     request = SchematicScene.DEFAULT_REQUEST,
     closable = false,
     ledger = false,
+    tally = false,
     machinations = false,
   } = {}) {
     super();
+
+    // The ledger and the tally both stand in the sheet's right-hand column and
+    // there is one of it. Said here rather than drawn wrong: a board that cannot
+    // be composed should fail like an even cell count does.
+    if (ledger && tally) {
+      throw new Error('The ledger and the tally both take the sheet\'s right-hand column; pick one');
+    }
 
     this._machinations = machinations;
 
@@ -123,7 +136,7 @@ export class SchematicScene extends Container {
     this._stage = stage;
     this._request = request;
 
-    this.cells = ledger ? BELT.cells : BELT.cellsWithoutLedger;
+    this.cells = ledger || tally ? BELT.cellsWithColumn : BELT.cells;
 
     // **The run alternates: belt, station, belt, station, … belt.** A station is
     // a seam where one conveyor ends and the next begins, and a seam needs belt
@@ -148,6 +161,13 @@ export class SchematicScene extends Container {
 
     this._buildTable();
     this._buildRun();
+
+    // The wall goes down after the run and before the cargo: its pipe reaches
+    // back over the last barrel, so it has to cover the belt — and the consist
+    // travels in front of everything, so it has to come last.
+    if (tally) this._buildTally();
+    this._buildConsist();
+
     if (ledger) this._buildLedger();
     this._buildLever();
     this._buildWorkOrder();
@@ -239,10 +259,39 @@ export class SchematicScene extends Container {
 
     this.segments = [];
     this._rebuildSegments();
+  }
 
-    // Stands on the deck, so it goes on after everything the deck is made of.
+  // Stands on the deck, so it goes on after everything the deck is made of —
+  // including the wall, whose pipe it has to travel into.
+  _buildConsist() {
     this.consist = new Consist(this._stage, { label: this._request.label ?? 'x' });
     this.sheet.addChild(this.consist);
+  }
+
+  // **The far side of the equals sign.** A rule across the sheet with a pipe
+  // through it, and the scale the run's output is weighed on. See Tally.
+  //
+  // Everything it needs is the paper it has to fit in: how far the rule runs
+  // above and below the deck, how much sheet is left to its right, and how far
+  // the pipe has to reach back to meet the run.
+  _buildTally() {
+    this.tally = new Tally({
+      rise: BELT.deckY - SHEET.topMargin,
+      depth: SHEET.height - SHEET.margin - BELT.deckY,
+      width: SHEET.width - SHEET.margin - TALLY.x,
+      reach: TALLY.x - this._lastAxisX(),
+    });
+
+    this.tally.position.set(TALLY.x, BELT.deckY);
+    this.sheet.addChild(this.tally);
+  }
+
+  // The axis of the barrel at the very end of the run. The pipe's mouth reaches
+  // back to it, which is the same relationship a mounted machine's inlet stub
+  // has with the barrel feeding it — so cargo is inside the pipe before it runs
+  // out of belt, on a board that draws no ground for it to cross.
+  _lastAxisX() {
+    return BELT.x + this.cells * BELT.cellPitch + ConveyorBelt.OUTER_RADIUS;
   }
 
   // Redraws the run as one belt per unbroken stretch of open cells. An empty
@@ -402,6 +451,9 @@ export class SchematicScene extends Container {
 
     this._clearPlaced();
     this._buildTray(request.tray ?? []);
+
+    // The scale keeps what it weighed until somebody asks for something else.
+    this.tally?.clear();
 
     // Crates take their label when they are made, so the row has to be emptied
     // before the new label can take effect.
@@ -654,8 +706,10 @@ export class SchematicScene extends Container {
       await pause(SchematicScene.DWELL_MS);
     }
 
-    // Out the far end, whatever happened on the way.
+    // Out the far end, whatever happened on the way — and through the wall, if
+    // there is one to go through.
     await this._travelConsistTo(this.exitCell);
+    if (this.tally) await this._discharge();
 
     this._driving = false;
     this.emit('runcomplete', this.contents);
@@ -663,11 +717,17 @@ export class SchematicScene extends Container {
 
   // Distance-proportional, so crossing three cells takes three cells' worth of
   // time and the run keeps one speed however far apart the machines are.
-  async _slideConsistTo(x, { rate = SchematicScene.TRAVEL_MS } = {}) {
-    const distance = Math.abs(x - this.consist.x);
+  _slideConsistTo(x, { rate = SchematicScene.TRAVEL_MS } = {}) {
+    return this._slideTo(this.consist, x, rate);
+  }
+
+  // `rate` is quoted per cell, so it is a speed and the caller only has to say
+  // where — a move of three cells takes three cells' worth of time.
+  async _slideTo(object, x, rate) {
+    const distance = Math.abs(x - object.x);
     if (distance < 1) return;
 
-    await tween(this.consist, { x }, (rate * distance) / BELT.cellPitch);
+    await tween(object, { x }, (rate * distance) / BELT.cellPitch);
   }
 
   _travelConsistTo(cell) {
@@ -681,6 +741,16 @@ export class SchematicScene extends Container {
 
   _outletX(station) {
     return Math.round(station.origin.x + MachineTile.outletOffset());
+  }
+
+  // The lip of the hopper, and the process line the two pipes are cut on. Both
+  // are read off the machine rather than assumed, the same way the mouths are.
+  _hopperMouthY(station) {
+    return Math.round(station.origin.y + MachineTile.hopperOffset());
+  }
+
+  _portY(station) {
+    return Math.round(station.origin.y + MachineTile.portOffset());
   }
 
   // **A machine acting on the running collection — one turn of the run.**
@@ -730,6 +800,53 @@ export class SchematicScene extends Container {
 
     // 5 — on down the run.
     await this._slideConsistTo(this._nextStopX(link, chain));
+  }
+
+  // **Through the wall and onto the scale.**
+  //
+  // The last thing that happens, and the only part of the run where the row is
+  // taken apart rather than rebuilt. It reuses the machine-mouth choreography
+  // wholesale rather than inventing a second way for cargo to enter something:
+  // the same clip, the same approach, the same mouth rate.
+  //
+  // **One box at a time, and the feed is the pacing.** Sliding the row on by
+  // exactly one box brings the next member's leading edge onto the bore and
+  // carries the one in front of it clear — so the loop is "push one through,
+  // hand it over" and there is no per-frame bookkeeping about who has crossed.
+  //
+  // The admission is awaited too, which keeps the plate's drop a discrete event
+  // with nothing else moving. That is the slower reading of the two and the
+  // deliberate one; overlapping the feed with the slide is the knob to turn if a
+  // long answer ever drags.
+  async _discharge() {
+    const boreX = this.tally.boreX;
+
+    this._clipConsistLeftOf(boreX);
+
+    // Stand the head of the row on the bore — **but never pull it backwards to
+    // get there.** A row wide enough to reach the wall from the exit cell is
+    // already lying across it, and winding it back to line up would be the one
+    // moment in the whole run where the cargo travels right to left. It feeds
+    // from where it stands instead, and the boxes already past the rule are cut
+    // off by the clip, which is the truth: they are in the pipe.
+    //
+    // That only happens to a row that has outgrown the run, which is a problem
+    // the scale narrows rather than solves — see the rough edges.
+    await this._slideConsistTo(
+      Math.max(this.consist.x, boreX - this.consist.consistWidth / 2),
+    );
+
+    while (this.consist.members.length) {
+      await this._slideConsistTo(this.consist.x + Tally.BOX, { rate: SchematicScene.MOUTH_MS });
+
+      // Parked in the sheet for the instant between leaving the row and being
+      // taken on by the scale, which reparents it again into the pan. Both hops
+      // do the round-trip, so neither is visible.
+      const box = this.consist.detachLeading(this.sheet);
+      await this.tally.admit(box);
+    }
+
+    this._unclipConsist();
   }
 
   // The row going into the inlet. It ends with the whole row past the mouth: the
@@ -798,25 +915,68 @@ export class SchematicScene extends Container {
     this._unclipConsist();
 
     const { CLIP_RISE, CLIP_DROP } = SchematicScene;
-
-    // A sibling of the consist, not a child: the whole point is that it stays
-    // still while the row moves through it.
-    const clip = new Graphics()
-      .rect(fromX, BELT.deckY - CLIP_RISE, toX - fromX, CLIP_RISE + CLIP_DROP)
-      .fill(0xffffff);
-
-    this.sheet.addChild(clip);
-    this.consist.mask = clip;
-    this._consistClip = clip;
+    this._consistClip = this._clip(this.consist, {
+      x: fromX,
+      y: BELT.deckY - CLIP_RISE,
+      width: toX - fromX,
+      height: CLIP_RISE + CLIP_DROP,
+    });
   }
 
   _unclipConsist() {
-    if (!this._consistClip) return;
+    this._consistClip = this._unclip(this.consist, this._consistClip);
+  }
 
-    this.consist.mask = null;
-    this._consistClip.removeFromParent();
-    this._consistClip.destroy();
-    this._consistClip = null;
+  // Masks `object` to a fixed rectangle of the sheet. The clip is a **sibling**,
+  // not a child: the whole point is that it stands still while the thing moves
+  // through it, so the edge it cuts on stays where the machine's mouth is.
+  //
+  // Only one edge of the rectangle usually matters — the mouth line — so the
+  // other three are pushed far enough out to be irrelevant.
+  _clip(object, { x, y, width, height }) {
+    const clip = new Graphics().rect(x, y, width, height).fill(0xffffff);
+
+    this.sheet.addChild(clip);
+    object.mask = clip;
+
+    return clip;
+  }
+
+  // Always returns null, so a caller can write `this._x = this._unclip(o, this._x)`
+  // and not be left holding a destroyed Graphics.
+  _unclip(object, clip) {
+    if (!clip) return null;
+
+    object.mask = null;
+    clip.removeFromParent();
+    clip.destroy();
+
+    return null;
+  }
+
+  // Everything above a line — the mouth of a hopper.
+  _clipAbove(object, lineY) {
+    const { CLIP_SPAN } = SchematicScene;
+    return this._clip(object, {
+      x: -CLIP_SPAN,
+      y: lineY - CLIP_SPAN,
+      width: CLIP_SPAN * 2,
+      height: CLIP_SPAN,
+    });
+  }
+
+  // The open run between two pipe mouths — everything outside one machine and
+  // not yet inside the other. One rectangle does both ends, which is the whole
+  // reason a fold's horizontal leg needs no second clip: the boxes come out of
+  // the left edge and go in at the right one.
+  _clipBetween(object, fromX, toX, aroundY) {
+    const { CLIP_RISE } = SchematicScene;
+    return this._clip(object, {
+      x: fromX,
+      y: aroundY - CLIP_RISE,
+      width: toX - fromX,
+      height: CLIP_RISE * 2,
+    });
   }
 
   // Where the row runs to once a machine is done with it: up to the next machine
@@ -871,43 +1031,94 @@ export class SchematicScene extends Container {
   //
   // This is the whole reason an operand had to become a collection of boxes
   // rather than a number on a plate. You cannot extract three of a numeral.
+  // **The boxes travel through the machines, not over them.**
+  //
+  // The operand is a physical thing the `+` is holding, so moving it has to look
+  // like moving it: down its own hopper, out of its outlet, along the process
+  // line, in at the `×`'s inlet — and back the same way, in reverse, once the
+  // multiplier has had it. Six legs, and each one is a mask away from a straight
+  // line between two anchors, which is what this used to be.
+  //
+  // The masks are what make it read. `_clipAbove` at the hopper's mouth means the
+  // block is cut off at the lip as it goes down rather than sliding over the
+  // drawing; `_clipBetween` the two pipe mouths does *both* ends of the horizontal
+  // leg with one rectangle — out of the left edge and into the right one.
+  //
+  // Between legs the parcel is repositioned while it is still hidden by whichever
+  // clip is up, so every jump costs nothing to look at. That is not luck: the
+  // fed-in position after each leg is outside the *next* clip as well, which is
+  // worth checking if these are ever reordered.
   async _fold(target, source) {
     const product = foldedNumber(target, source);
 
-    const holder = target.station.machine;
+    const holder = target.station.machine; // the '+', on the left, holding them
+    const rest = this._operandAnchor(target.station);
 
-    const pickUp = this._operandAnchor(source.station);
-    const putBack = this._operandAnchor(target.station);
+    const hopperY = this._hopperMouthY(target.station);
+    const outletX = this._outletX(target.station);
+    const inletX = this._inletX(source.station);
+    const portY = this._portY(target.station);
 
-    // Out of the machine that was holding them, onto the run layer where they
-    // can cross the gap between the two.
-    const taken = holder.operand.detach(this.runLayer);
+    // The boxes the machine was holding, taken out of it as one parcel. Standing
+    // at the same place and drawn the same way, so nothing appears to change
+    // hands — the machine simply stops being the thing that owns them.
+    const parcel = new Container();
+    parcel.position.set(rest.x, rest.y);
+    this.runLayer.addChild(parcel);
+    holder.operand.detach(parcel);
 
-    await Promise.all(taken.map((box, i) => this._carry(box, pickUp, i)));
-    for (const box of taken) box.destroy();
+    const width = Operand.blockWidth(target.number);
+    const height = Operand.blockHeight(target.number);
 
-    // What the multiplier makes of them. A fresh block rather than the same
-    // boxes moved around: the count has changed, and the whole point is that
-    // more come back than went in.
+    // 1 — down the hopper, until the top of the block is under the lip.
+    let clip = this._clipAbove(parcel, hopperY);
+    await tween(parcel, { y: hopperY + height }, SchematicScene.FOLD_HOPPER_MS);
+
+    // 2 — out of this machine's outlet, across, and in at the next one's inlet.
+    clip = this._unclip(parcel, clip);
+    clip = this._clipBetween(parcel, outletX, inletX, portY);
+    parcel.position.set(outletX - width / 2, portY + height / 2);
+    await this._slideTo(parcel, inletX + width / 2, SchematicScene.FOLD_TRAVEL_MS);
+
+    // 3 — the multiplication. A fresh block rather than the same boxes moved
+    // around: the count has changed, and the whole point of a fold is that more
+    // come back than went in.
+    parcel.destroy({ children: true });
+
+    const grown = Operand.blockWidth(product);
+    const grownHeight = Operand.blockHeight(product);
+
+    // Standing *inside* the machine that made it — to the right of the inlet it
+    // is about to come back out of, not in the gap short of it.
     const produced = new Operand(product);
-    produced.position.set(pickUp.x, pickUp.y);
-    produced.alpha = 0;
+    produced.position.set(inletX + grown / 2, portY + grownHeight / 2);
     this.runLayer.addChild(produced);
+    produced.mask = clip;
 
-    await tween(produced, { alpha: 1 }, SchematicScene.FOLD_SETTLE_MS);
+    await pause(SchematicScene.FOLD_SETTLE_MS);
 
-    // Handing them back is the run going the other way, and a still drawing has
-    // no way to say so but the rotation arrows.
+    // 4 — back out of the inlet it went in by, and in at the outlet it came out
+    // of. Going back upstream is the run running the other way, and a still
+    // drawing has no way to say so but the rotation arrows.
     const crossed = this._segmentsBetween(target.station.cell, source.station.cell);
     for (const { belt } of crossed) belt.setDirection(-SchematicScene.RUN_DIRECTION);
 
-    await tween(produced, { x: putBack.x, y: putBack.y }, SchematicScene.FOLD_TRAVEL_MS);
+    await this._slideTo(produced, outletX - grown / 2, SchematicScene.FOLD_TRAVEL_MS);
 
     for (const { belt } of crossed) belt.setDirection(SchematicScene.RUN_DIRECTION);
 
+    // 5 — and back up the hopper it went down.
+    clip = this._unclip(produced, clip);
+    clip = this._clipAbove(produced, hopperY);
+    produced.position.set(rest.x, hopperY + grownHeight);
+    await tween(produced, { y: rest.y }, SchematicScene.FOLD_HOPPER_MS);
+
+    this._unclip(produced, clip);
     produced.destroy({ children: true });
 
-    // Plate and boxes together — the machine now genuinely is `+6`.
+    // Plate and boxes together — the machine now genuinely is `+6`. The real
+    // operand comes back exactly where the parcel was standing, so the handover
+    // is a swap of identical drawings in place.
     holder.setNumber(product);
     target.number = product;
 
@@ -922,11 +1133,6 @@ export class SchematicScene extends Container {
       `→${target.operator}${product}`,
       { size: Ledger.SMALL_FONT_SIZE },
     );
-  }
-
-  async _carry(box, to, index) {
-    await pause(index * SchematicScene.FOLD_STAGGER_MS);
-    await tween(box, { x: to.x, y: to.y }, SchematicScene.FOLD_TRAVEL_MS);
   }
 
   // Run and done. A spent machine fades and is never chosen again — what it did
