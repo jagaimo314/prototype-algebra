@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from '../theme.js';
+import { Consist } from './Consist.js';
 import { ConveyorBelt } from './ConveyorBelt.js';
 import { Magazine } from './Magazine.js';
 import { MachineDrawing } from './MachineDrawing.js';
@@ -57,11 +58,23 @@ export class MachinationsWindow extends Container {
   static EXIT_STAGGER_MS = 150;
   static EXIT_LANE_MARGIN = 8;
 
-  // `unitTile` may be null. The operator subclasses always have one — their whole
-  // sequence is built around the carrier that arrived — but the base bubble is
-  // just a machine thinking, and the conveyor run has no single tile to hand
-  // over: what arrives there is a *collection*. See the rough edges.
-  constructor(stage, unitTile = null, machineTile = null) {
+  // **`cargo` is what arrived, and it is one of three things.**
+  //
+  //   a `Tile`     one carrier, the way the single-station board fed a machine.
+  //                The window takes ownership of the actual tile (not a copy),
+  //                so it is the one that travels the sequence and leaves through
+  //                the outlet — see `_emergeFromMachine`.
+  //   a `Consist`  a whole row, which is what the conveyor carries. **The window
+  //                does not own the run's cargo** — the real row is inside the
+  //                machine, masked, and the scene puts it back on the deck
+  //                itself. What comes in here is a row built to be looked at,
+  //                and it is destroyed with the bubble.
+  //   `null`       a machine thinking, with nothing drawn on the belt.
+  //
+  // The difference that matters downstream is **who emits the output**: with a
+  // tile, this window does; with a row, the caller already has one and this is
+  // only showing the work. See `AdditionWindow`.
+  constructor(stage, cargo = null, machineTile = null) {
     super();
     this._stage = stage;
     this.machineTile = machineTile;
@@ -78,18 +91,57 @@ export class MachinationsWindow extends Container {
     this.conveyorBelt = this._buildConveyorBelt();
     const beltY = this.conveyorBeltY;
 
-    // Take ownership of the actual input tile (not a copy) so it's the one
-    // that travels through the belt/extruder sequence and exits the machine;
-    // disabled here since it's no longer draggable mid-animation.
-    if (unitTile) {
-      unitTile.eventMode = 'none';
-      unitTile.x = (WIDTH - unitTile.unitSize) / 2;
-      unitTile.y = beltY - unitTile.unitSize;
-      this.addChild(unitTile);
+    // Parked in the middle of the belt, and disabled — nothing in here is
+    // draggable mid-animation.
+    if (cargo) {
+      cargo.eventMode = 'none';
+      this._standOn(cargo, (WIDTH - this.constructor.widthOf(cargo)) / 2);
+      this.addChild(cargo);
     }
-    this.tileOnBelt = unitTile;
+    this.tileOnBelt = cargo;
 
     this.magazine = this.machineFunction ? this._buildMagazine() : null;
+  }
+
+  // ------------------------------------------------------------------- cargo
+  //
+  // A `Tile` hangs from its top-left corner; a `Consist` stands on the deck at
+  // the **centre** of its row. Every sequence in here is written in terms of a
+  // left edge and a width, so the two origins are reconciled once, here, rather
+  // than at each `tween` — and a tween has to be given the object's own `x`,
+  // which is why `xForLeft` exists as well as `leftOf`.
+  static isRow(cargo) {
+    return cargo instanceof Consist;
+  }
+
+  static widthOf(cargo) {
+    return this.isRow(cargo) ? cargo.consistWidth : cargo.unitSize;
+  }
+
+  static leftOf(cargo) {
+    return this.isRow(cargo) ? cargo.x - cargo.consistWidth / 2 : cargo.x;
+  }
+
+  static xForLeft(cargo, left) {
+    return this.isRow(cargo) ? left + cargo.consistWidth / 2 : left;
+  }
+
+  // Whether the thing on the belt is a whole row. The one question that changes
+  // what a sequence has to do, so it is asked by name.
+  get carriesRow() {
+    return MachinationsWindow.isRow(this.tileOnBelt);
+  }
+
+  // Standing on the belt's top edge, from each kind's own origin — a row's
+  // origin *is* the deck, a tile's is its top-left corner a tile-height above
+  // it. Shared by both sequences, which is why it is here and not in each.
+  _restY(cargo) {
+    return MachinationsWindow.isRow(cargo) ? this.conveyorBeltY : this.conveyorBeltY - cargo.unitSize;
+  }
+
+  _standOn(cargo, left) {
+    cargo.x = MachinationsWindow.xForLeft(cargo, left);
+    cargo.y = this._restY(cargo);
   }
 
   // A run the width of the bubble, standing clear of its bottom edge.

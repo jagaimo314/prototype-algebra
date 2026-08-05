@@ -88,14 +88,29 @@ export class VariableTile extends Tile {
   // symbol can sit in the centre at all — a crate's usual diagonal runs straight
   // through it, which is what the stencil placement exists to dodge.
   _createVisual({ color, value = VariableTile.DEFAULT_SYMBOL, displayMode = VariableTile.DEFAULT_DISPLAY_MODE }) {
-    const visual = displayMode === VariableTile.DISPLAY.VISUAL
-      ? { label: null, brace: Crate.BRACE.CROSS }
-      : { label: value, brace: Crate.BRACE.NONE, labelPlacement: Crate.LABEL_PLACEMENT.CENTRE };
-
-    const crate = new Crate({ ...visual, width: this.unitSize, height: this.unitSize });
+    const crate = new Crate({
+      ...VariableTile.crateFace(displayMode, value),
+      width: this.unitSize,
+      height: this.unitSize,
+    });
     crate.position.set(this.unitSize / 2, this.unitSize);
     crate.tint = VariableTile._tintFor(color);
     return crate;
+  }
+
+  // **The one place a display mode turns into a crate's face**, so anything else
+  // drawing an unknown as a crate — `Consist`, which carries the run's own
+  // unknowns and builds plain `Crate`s rather than tiles — states the crossed
+  // face the same way instead of restating the mapping.
+  //
+  // Note the *symbolic* face here is not the crate the belt has always drawn: a
+  // centred symbol needs a clear panel, so this one drops the diagonal, while
+  // cargo keeps its brace and its corner stencil. `Consist` therefore takes only
+  // the visual face from here and leaves its own drawing alone.
+  static crateFace(displayMode, value = VariableTile.DEFAULT_SYMBOL) {
+    return displayMode === VariableTile.DISPLAY.VISUAL
+      ? { label: null, brace: Crate.BRACE.CROSS }
+      : { label: value, brace: Crate.BRACE.NONE, labelPlacement: Crate.LABEL_PLACEMENT.CENTRE };
   }
 
   // Tile repaints a fill to change colour; a crate is line art on paper and has

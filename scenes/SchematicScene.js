@@ -7,6 +7,7 @@ import { MachineCard } from '../components/MachineCard.js';
 import { MachineTile } from '../components/MachineTile.js';
 import { MachineFunction } from '../components/MachineFunction.js';
 import { MachinationsWindow } from '../components/MachinationsWindow.js';
+import { AdditionWindow } from '../components/AdditionWindow.js';
 import { Crate } from '../components/Crate.js';
 import { Consist } from '../components/Consist.js';
 import { DriveLever } from '../components/DriveLever.js';
@@ -15,6 +16,7 @@ import { Tally } from '../components/Tally.js';
 import { SheetPin } from '../components/SheetPin.js';
 import { RequestBubble } from '../components/RequestBubble.js';
 import { UnitTile } from '../components/UnitTile.js';
+import { VariableTile } from '../components/VariableTile.js';
 import { Operand } from '../components/Operand.js';
 import { tween } from '../utils/animate.js';
 import { nextOperation, foldedNumber } from '../utils/precedence.js';
@@ -113,12 +115,23 @@ export class SchematicScene extends Container {
   // is legible. `applyMachine` has had the same switch under the name
   // `showMachinationWindow` since main.js; this is the conveyor's own, because
   // the conveyor does not go through `applyMachine`.
+  // `cells` overrides how long the run is. It is normally derived — the full
+  // nine, or seven when something is standing in the sheet's right-hand column —
+  // because the board's length is a property of the board and not of the request
+  // it happens to be playing. A caller passes it to ask for a *shorter* run than
+  // the paper allows: a lesson with two operations in it wants two stations, and
+  // four open stations with two machines on the table reads as three things
+  // missing rather than as two things to place.
+  //
+  // It goes through the same odd-count check as the derived value, so an
+  // impossible run still fails loudly rather than drawing a seam at the end.
   constructor(stage, {
     request = SchematicScene.DEFAULT_REQUEST,
     closable = false,
     ledger = false,
     tally = false,
     machinations = false,
+    cells,
   } = {}) {
     super();
 
@@ -136,7 +149,7 @@ export class SchematicScene extends Container {
     this._stage = stage;
     this._request = request;
 
-    this.cells = ledger || tally ? BELT.cellsWithColumn : BELT.cells;
+    this.cells = cells ?? (ledger || tally ? BELT.cellsWithColumn : BELT.cells);
 
     // **The run alternates: belt, station, belt, station, … belt.** A station is
     // a seam where one conveyor ends and the next begins, and a seam needs belt
@@ -455,10 +468,11 @@ export class SchematicScene extends Container {
     // The scale keeps what it weighed until somebody asks for something else.
     this.tally?.clear();
 
-    // Crates take their label when they are made, so the row has to be emptied
-    // before the new label can take effect.
+    // Crates take their label **and their face** when they are made, so the row
+    // has to be emptied before either can take effect.
     this.consist.setContents({ crates: 0, units: 0 });
     this.consist.label = request.label ?? 'x';
+    this.consist.displayMode = request.displayMode ?? VariableTile.DEFAULT_DISPLAY_MODE;
 
     this._contents = { ...request.in };
     this.consist.setContents(this._contents);
@@ -997,19 +1011,17 @@ export class SchematicScene extends Container {
 
   // The machine thinking, for a board that wants the work shown as well as done.
   //
-  // **This is the base bubble and its three dots, not the operator's own
-  // machinery.** `AdditionWindow` and `MultiplicationWindow` are written around a
-  // single `Tile` they take ownership of, and what arrives here is a `Consist` —
-  // a collection whose head is a `Crate`, which is not a `Tile` at all. Teaching
-  // those two to take a row is the open piece of work; see the rough edges. Until
-  // then this is the seam, and it is a real one: the flag, the timing and the
-  // place in the sequence are all settled, and what changes is what gets drawn
-  // inside the bubble.
+  // **`+` plays its own machinery now; `×` is still the base bubble's three
+  // dots.** `AdditionWindow` takes a `Consist`, which is what the run carries;
+  // `MultiplicationWindow` still needs a single `Tile`, because stamping a copy
+  // means matching the input's own class and a row has no constructor to match.
+  // See the rough edges — that half is the open work, and this is the seam it
+  // lands in: the flag, the timing and the place in the sequence are settled.
   async _showMachinations(machine) {
     // runLayer sits at the sheet's own origin, so a machine's position needs no
     // conversion to hang a bubble over it. Added to the sheet rather than the
     // layer so nothing on the run can cover it.
-    const bubble = new MachinationsWindow(this._stage, null, machine);
+    const bubble = this._machinationsWindow(machine);
     bubble.position.set(
       Math.round(machine.x + machine.unitSize / 2 - MachinationsWindow.WIDTH / 2),
       Math.round(machine.y - MachinationsWindow.HEIGHT),
@@ -1020,6 +1032,30 @@ export class SchematicScene extends Container {
 
     bubble.removeFromParent();
     bubble.destroy({ children: true });
+  }
+
+  // **The row in the bubble is a copy, and it has to be.** The run's own cargo
+  // is inside the machine and masked — the scene puts it back on the deck itself
+  // at step 4, after applying the operator — so handing it to a window would mean
+  // lending out the one thing the run is holding, and taking it back mid-flight.
+  // What goes in instead is a `Consist` loaded with the same contents, built to
+  // be looked at and destroyed with the bubble. That is also why `AdditionWindow`
+  // skips its exit: nothing in here is the output.
+  _machinationsWindow(machine) {
+    if (machine.machineFunction?.operator !== '+') {
+      return new MachinationsWindow(this._stage, null, machine);
+    }
+
+    // The same face the cargo has. A bubble showing the run's value in a
+    // different drawing of the unknown than the deck is carrying would read as a
+    // different value.
+    const row = new Consist(this._stage, {
+      label: this.consist.label,
+      displayMode: this.consist.displayMode,
+    });
+    row.setContents(this._contents);
+
+    return new AdditionWindow(this._stage, row, machine);
   }
 
   // **The fold — precedence made physical.**

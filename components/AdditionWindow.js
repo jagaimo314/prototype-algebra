@@ -39,9 +39,14 @@ export class AdditionWindow extends MachinationsWindow {
   static CLOSE_WAIT_MS = 300;
   static CLEAR_MARGIN = 20;
   static LEFT_MARGIN = 20;
+  // How much daylight the arriving cargo leaves in front of the drop point. A
+  // single carrier never comes near it; a row can be wider than the whole left
+  // half of the bubble, and a unit landing *on top of* what arrived would say
+  // something false about where the new ones come from.
+  static DROP_CLEARANCE = 8;
 
-  constructor(stage, unitTile, machineTile) {
-    super(stage, unitTile, machineTile);
+  constructor(stage, cargo, machineTile) {
+    super(stage, cargo, machineTile);
 
     // Units travel through this layer; masked to the bubble's own shape so
     // they're clipped while inside the extruder or past the bubble's edge.
@@ -90,22 +95,27 @@ export class AdditionWindow extends MachinationsWindow {
     };
   }
 
-  // Bottom-aligned to the belt's top edge, using the tile's own size — not a
-  // shared constant — so this stays correct for any Tile subclass/size.
-  _restY(tile) {
-    return this.conveyorBeltY - tile.unitSize;
-  }
-
   // Overrides MachinationsWindow's dot animation with the full addition sequence.
   async showMachinations() {
     const belt = this._beltLayout();
     const dropX = belt.centerX - UnitTile.SIZE / 2;
 
-    // 1) original instance starts already resting on the left side of the
-    // belt — no entrance animation — and stays completely still while every
-    // other unit is instantiated below.
-    this.tileOnBelt.x = AdditionWindow.LEFT_MARGIN;
-    this.tileOnBelt.y = this._restY(this.tileOnBelt);
+    // 1) what arrived starts already resting on the left side of the belt — no
+    // entrance animation — and stays completely still while every other unit is
+    // instantiated below. One carrier or a whole row: `_standOn` reconciles the
+    // two origins, and nothing below this line needs to know which it got.
+    //
+    // A row too wide to fit between the margin and the drop point is pushed left
+    // off the bubble instead, where the belt mask cuts it — which is at least
+    // true (there is more of it than there is room for) where landing units on
+    // top of it would not be. See the rough edges: a collection outgrows what is
+    // drawn for it, and this is that problem indoors.
+    const arrivedWidth = MachinationsWindow.widthOf(this.tileOnBelt);
+    const left = Math.min(
+      AdditionWindow.LEFT_MARGIN,
+      dropX - AdditionWindow.DROP_CLEARANCE - arrivedWidth,
+    );
+    this._standOn(this.tileOnBelt, left);
 
     const dropped = [];
 
@@ -133,26 +143,37 @@ export class AdditionWindow extends MachinationsWindow {
       // by which point the gauge is empty.
     }
 
-    // 6) only once every unit has been generated does the original tile
-    // finally move — to the left side of the most recently dropped unit
-    // (now the leftmost of the group, right next to the drop point).
+    // 6) only once every unit has been generated does what arrived finally
+    // move — to the left side of the most recently dropped unit (now the
+    // leftmost of the group, right next to the drop point). A row is measured
+    // by its own width, so `x + 3` closes up the same way `5 + 3` does.
     const mostRecent = dropped[dropped.length - 1];
-    await tween(this.tileOnBelt, { x: mostRecent.x - this.tileOnBelt.unitSize }, AdditionWindow.SHIFT_DURATION_MS);
+    const cargo = this.tileOnBelt;
+    const arrivedLeft = mostRecent.x - MachinationsWindow.widthOf(cargo);
+    await tween(
+      cargo,
+      { x: MachinationsWindow.xForLeft(cargo, arrivedLeft) },
+      AdditionWindow.SHIFT_DURATION_MS,
+    );
 
-    const units = [this.tileOnBelt, ...dropped];
+    const units = [cargo, ...dropped];
 
-    // 7) slide the whole row right, clear of the bubble's visible area (the
-    // belt mask clips them from view once they pass its right edge) —
-    // last-in-first-out, so the most recently generated unit leads and the
-    // original tile leaves last.
+    // 7) slide everything right, clear of the bubble's visible area (the belt
+    // mask clips them from view once they pass its right edge) —
+    // last-in-first-out, so the most recently generated unit leads and what
+    // arrived leaves last.
     await this._clearBubble(units);
 
     // 8) hide the bubble now that the row is safely out of sight behind it.
     this.visible = false;
 
-    // 9) reappear hidden behind the machine tile, then slide out from behind
-    // it to the right, into the final output row — same LIFO order.
-    await this._emergeFromMachine(units);
+    // 9) **who emits the output.** Handed a single carrier, this window is the
+    // thing that puts the finished row on the board, so it rides out through the
+    // machine's outlet. Handed a `Consist`, it is not: the run's own cargo never
+    // left the machine, the scene applies the operator and rebuilds the row at
+    // the outlet itself, and what is standing on this belt is a drawing of the
+    // input that has now been read. It goes with the bubble.
+    if (!this.carriesRow) await this._emergeFromMachine(units);
 
     // 10) wait, then the caller closes the window.
     await new Promise((resolve) => setTimeout(resolve, AdditionWindow.CLOSE_WAIT_MS));
@@ -162,7 +183,7 @@ export class AdditionWindow extends MachinationsWindow {
 
   _clearBubble(units) {
     const clearX = MachinationsWindow.WIDTH + AdditionWindow.CLEAR_MARGIN;
-    const shift = clearX - units[0].x;
+    const shift = clearX - MachinationsWindow.leftOf(units[0]);
     const lastIndex = units.length - 1;
 
     const exits = units.map((unit, i) => {

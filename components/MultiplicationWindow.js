@@ -31,6 +31,17 @@ export class MultiplicationWindow extends MachinationsWindow {
   constructor(stage, unitTile, machineTile) {
     super(stage, unitTile, machineTile);
 
+    // **This one still needs a single carrier.** Stamping is `new
+    // tile.constructor(stage, { color, value, displayMode })` — a copy that
+    // matches the input's own class, which is what makes `×3` on a variable
+    // produce three variables. A `Consist` is not a `Tile`, its head is a
+    // `Crate`, and neither has that constructor or a `unitSize`. Said out loud
+    // rather than left to fail three steps into the sequence; `AdditionWindow`
+    // takes a row, this is the half that does not yet. See the rough edges.
+    if (this.carriesRow) {
+      throw new Error('MultiplicationWindow cannot stamp a row yet — it needs a single Tile');
+    }
+
     // Units travel through this layer; masked to the bubble's own shape so
     // they're clipped past the bubble's edge.
     this.beltLayer = new Container();
@@ -75,12 +86,6 @@ export class MultiplicationWindow extends MachinationsWindow {
     return {
       centerX: MachinationsWindow.WIDTH / 2,
     };
-  }
-
-  // Bottom-aligned to the belt's top edge, using the tile's own size — not a
-  // shared constant — so this stays correct for any Tile subclass/size.
-  _restY(tile) {
-    return this.conveyorBeltY - tile.unitSize;
   }
 
   // Overrides MachinationsWindow's dot animation with the full multiplication

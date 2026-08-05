@@ -1,6 +1,7 @@
 import { Container } from 'pixi.js';
 import { Crate } from './Crate.js';
 import { UnitTile } from './UnitTile.js';
+import { VariableTile } from './VariableTile.js';
 import { tween } from '../utils/animate.js';
 
 // What the conveyor actually carries: a row of crates and unit tiles standing
@@ -23,11 +24,16 @@ export class Consist extends Container {
   static SETTLE_MS = 260;
   static FADE_IN_MS = 200;
 
-  constructor(stage, { label = null } = {}) {
+  // `displayMode` is **how the unknowns in this row state themselves**, and it is
+  // the same choice a `VariableTile` makes — a symbol on the face, or no type at
+  // all and a crossed panel. Like `label`, a crate takes it when it is made, so a
+  // caller changing it has to empty the row first.
+  constructor(stage, { label = null, displayMode = VariableTile.DEFAULT_DISPLAY_MODE } = {}) {
     super();
 
     this._stage = stage;
     this.label = label;
+    this.displayMode = displayMode;
 
     // Crates first, then units, so the row reads the way the expression is
     // written: the unknowns, then the ones.
@@ -94,7 +100,16 @@ export class Consist extends Container {
     return member;
   }
 
+  // **Only the visual face is borrowed.** A `VariableTile`'s symbolic face drops
+  // the diagonal so the symbol can stand in the middle of a clear panel; cargo
+  // keeps the brace and the corner stencil it has always been drawn with, which
+  // is what makes a crate read as a crate on the deck. So the mode changes this
+  // row's unknowns only when it asks for the crossed one.
   _makeCrate() {
+    if (this.displayMode === VariableTile.DISPLAY.VISUAL) {
+      return new Crate(VariableTile.crateFace(this.displayMode));
+    }
+
     return new Crate({ label: this.label });
   }
 

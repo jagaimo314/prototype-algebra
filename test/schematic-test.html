@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>prototype-algebra — schematic test</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #241a10; overflow: hidden; }
+    #app { display: block; }
+    canvas { display: block; }
+    #controls {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      display: flex;
+      gap: 8px;
+      z-index: 1;
+    }
+    #controls button {
+      font-family: Arial, sans-serif;
+      font-weight: bold;
+      font-size: 14px;
+      padding: 8px 16px;
+      border: none;
+      border-radius: 4px;
+      background: #3498db;
+      color: white;
+      cursor: pointer;
+    }
+    #controls button:hover { background: #2980b9; }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <button id="reset">Reset</button>
+  </div>
+  <div id="app"></div>
+  <script type="module" src="./schematic-test.js"></script>
+</body>
+</html>
