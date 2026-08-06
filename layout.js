@@ -13,18 +13,26 @@ export const BOARD = { width: 1280, height: 800 };
 export const GRID_UNIT_SIZE = 32;
 
 // The drawing sheet. `margin` is the paper border on the left/right/bottom;
-// `topMargin` is deeper to leave a band for the legend, the way a drafting
-// sheet carries its key above the drawing.
+// `topMargin` is deeper to leave a band for the key, the way a drafting sheet
+// carries its legend above the drawing.
 //
 // height = topMargin + rows * GRID_UNIT_SIZE + margin, so the drawing area
-// works out to 928 x 448 — 29 x 14 cells.
+// works out to 928 x 416 — 29 x 13 cells.
+//
+// **The top margin is sized to the key that stands in it.** At 48 there was a
+// 33px gap between the border's zone ticks and the drawing frame, and the
+// variable legend is 32 tall — it fitted only by touching both. 80 leaves the
+// row clear of each by a comfortable margin, and it stays a whole number of grid
+// cells: the drawing loses one row (14 to 13) and nothing else moves, because
+// the sheet's *height* is unchanged and everything below is measured from the
+// top of the paper rather than from the drawing area.
 export const SHEET = {
   x: 92,
   y: 40,
   width: 992,
   height: 528,
   margin: 32,
-  topMargin: 48,
+  topMargin: 80,
 };
 
 export const GRID_MAJOR_EVERY = 5;
@@ -92,13 +100,43 @@ export const LEDGER = { x: 790, y: 200 };
 // It stands clear of the run's right-hand extremity (756 at seven cells) by
 // twelve, which is what the pipe's strokes reach back across — see the Tally,
 // which takes that reach from the last barrel's axis rather than guessing it.
-export const TALLY = { x: 768 };
+// **The wall does not move.** It is one side of an equation and the run is the
+// other, so it stands where the paper says and the belt is what reaches it —
+// never the reverse. That is also why fewer operations is a cap on how many
+// cells are *stations* rather than a shorter run: shortening the run would
+// strand the wall past the end of the belt.
+// `capacity` is what the scale is **rated** for, which is not the same as what
+// it can physically hold: the paper allows thirty (six courses of five) and this
+// says fifteen. It is the number the readout under the foot counts towards and
+// the number `admit` refuses past, so the two can never disagree.
+export const TALLY = { x: 768, capacity: 15 };
 
 // The drive lever, bottom-left of the sheet and clear of the run above it. The
 // position is the plate's base at the pivot's centreline, so the lever stands on
 // this point the way a crate stands in a cell.
 export const LEVER = { x: 70, y: 470 };
 
+// The variable legend, in the sheet's top margin. Only the **right edge** is
+// given: the row's length depends on the `=` glyph's metrics, so the scene
+// right-aligns it off its own measured row rather than against a typed-in x.
+//
+// It runs past the drawing frame's right edge (960) and into the paper margin,
+// which is the pin's corner — the pin is hidden, so the space is the key's. It
+// stops short of the ruled border's own zone ticks, which reach 5px in from 982.
+export const LEGEND = { right: 968 };
+
+// The RETURN button, on the table to the **right of the sheet** — deliberately
+// off the paper. It is the way out of the schematic, and it is tooling rather
+// than apparatus, so it stands where the drawing is not. Centred in the 196px of
+// table the sheet leaves at the right of the board.
+export const RETURN = { x: 1122, y: 284, width: 120, height: 40 };
+
+// **Deprecated: nothing builds a SheetPin any more.** The pin used to be the way
+// out of the schematic, in the sheet's own top-right corner inside the ruled
+// border — see RETURN above for what replaced it, and the top margin, which the
+// variable legend now occupies. Kept because `components/SheetPin.js` is still
+// in the tree and anyone putting it back would want the position.
+//
 // The drawing pin that closes the schematic, in the sheet's own top-right
 // corner, inside the ruled border. Sheet-local, like the belt and the ledger.
 export const PIN = { x: 962, y: 30 };

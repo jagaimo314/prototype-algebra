@@ -106,11 +106,7 @@ export class Consist extends Container {
   // is what makes a crate read as a crate on the deck. So the mode changes this
   // row's unknowns only when it asks for the crossed one.
   _makeCrate() {
-    if (this.displayMode === VariableTile.DISPLAY.VISUAL) {
-      return new Crate(VariableTile.crateFace(this.displayMode));
-    }
-
-    return new Crate({ label: this.label });
+    return new Crate(VariableTile.cargoFace(this.displayMode, this.label));
   }
 
   _makeUnit() {

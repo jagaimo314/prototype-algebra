@@ -1,8 +1,8 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import { Crate } from './Crate.js';
 import { UnitTile } from './UnitTile.js';
-import { Sheet } from './Sheet.js';
 import { tween } from '../utils/animate.js';
+import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
 // **The far side of the equals sign.**
@@ -51,8 +51,24 @@ export class Tally extends Container {
   static HAIRLINE_WIDTH = 0.9;
   static HATCH_STEP = 10;
 
+  // **The division reads at the run's weight, not the sheet's.** It started at
+  // `Sheet.RULE_WIDTH`, on the argument that this divides the paper rather than
+  // being drawn on it — but a hairline at the sheet's frame alpha is not enough
+  // line to hold the two halves of an equation apart, and the pipe through it is
+  // drawn at 2.2. Matching the pipe makes the rule and its aperture one object.
+  static RULE_WIDTH = Tally.OUTLINE_WIDTH;
+
   static SLIDE_MS = 200;
   static DROP_MS = 220;
+
+  // The readout under the foot: how much is on the scale, out of what it is
+  // rated for. It sits in the paper's bottom margin, below the drawing frame,
+  // which is the one band under the scale that the plate can never travel into.
+  //
+  // The glyph is a drawn square rather than a real `UnitTile`, the same way
+  // `Legend`'s swatch is: it is a mark saying "of these", not a carrier, and at
+  // this size a tile's 2px stroke would be most of it.
+  static READOUT = { fontSize: 14, gap: 6, glyph: 13, dropBelowFoot: 6 };
 
   // How many drops fit in `depth` of paper, and therefore how much the scale
   // holds. **The ceiling is the paper, not a number somebody liked**: the
@@ -71,7 +87,13 @@ export class Tally extends Container {
   // `rise` and `depth` are how far the rule runs above and below the deck;
   // `width` is the paper left of the sheet's margin and right of the rule;
   // `reach` is how far the pipe's strokes run either side of it.
-  constructor({ rise, depth, width, reach }) {
+  //
+  // `capacity` **rates the scale below what the paper would allow**, which is a
+  // different thing from what the paper allows: `capacityIn(depth)` is a drawing
+  // limit and this is a stated one. It is what the readout counts towards and
+  // what `admit` refuses past, so the number under the foot is always the number
+  // being enforced — a readout quoting a total nothing checks is decoration.
+  constructor({ rise, depth, width, reach, capacity }) {
     super();
 
     // A crate and a unit have to be the same box or a course stops being a
@@ -88,7 +110,7 @@ export class Tally extends Container {
     this.reach = reach;
 
     this.drops = Tally.dropsIn(depth);
-    this.capacity = Tally.capacityIn(depth);
+    this.capacity = Math.min(Tally.capacityIn(depth), capacity ?? Infinity);
 
     const deckWidth = Tally.PER_COURSE * Tally.BOX;
     this.deckX = Math.round((width - (deckWidth + Tally.PLATE_LIP * 2)) / 2) + Tally.PLATE_LIP;
@@ -103,6 +125,7 @@ export class Tally extends Container {
     this._drawPipe();
     this._drawMechanism();
     this._buildPan();
+    this._drawReadout();
   }
 
   // Where a box crosses, in the parent's space. The origin *is* the bore, so
@@ -122,15 +145,14 @@ export class Tally extends Container {
   // **broken at the bore** — a continuous line with two ticks across it is not an
   // equals sign, and the break is what makes the reading.
   //
-  // Ruled at the sheet's own weight rather than at the run's. This divides the
-  // paper; it is not a thing drawn on it.
+  // Drawn at the run's weight and at full strength — see RULE_WIDTH.
   _drawRule() {
     const rule = new Graphics()
       .moveTo(0, -this.rise)
       .lineTo(0, -Tally.BOX)
       .moveTo(0, 0)
       .lineTo(0, this.depth)
-      .stroke({ width: Sheet.RULE_WIDTH, color: theme.line, alpha: theme.frameAlpha });
+      .stroke({ width: Tally.RULE_WIDTH, color: theme.line });
 
     this.addChild(rule);
   }
@@ -230,6 +252,57 @@ export class Tally extends Container {
     this._boxes = [];
   }
 
+  // How much is standing on the scale, out of what it is rated for, under the
+  // foot: `0/15` and the mark for what is being counted.
+  //
+  // **It is the one place on the sheet that carries a number**, and that is a
+  // real departure from "almost no words" — see docs/presentation-log.md. The
+  // justification is that a pile five wide and several courses deep stops being
+  // countable at a glance long before it is full, which is exactly the problem
+  // the scale was built to have.
+  //
+  // Centred on the post and hung below the foot, in the paper's bottom margin.
+  // That band is the only space under the scale the plate can never travel into,
+  // so the readout cannot be collided with however full it gets.
+  _drawReadout() {
+    const { fontSize, gap, glyph, dropBelowFoot } = Tally.READOUT;
+    const top = this.footY + Tally.FOOT_THICKNESS + dropBelowFoot;
+
+    this._readout = new Container();
+    this.addChild(this._readout);
+
+    this._readoutText = new Text({
+      text: '',
+      style: { fontFamily: 'Arial', fontSize, fontWeight: 'bold', fill: theme.line },
+      resolution: textResolution(),
+    });
+    this._readoutText.anchor.set(0, 0.5);
+    this._readout.addChild(this._readoutText);
+
+    // Drawn, not a UnitTile — see READOUT. Kept to one side so the row can be
+    // re-centred whenever the count's width changes.
+    this._readoutGlyph = new Graphics()
+      .rect(0, -glyph / 2, glyph, glyph)
+      .fill(UnitTile.DEFAULT_COLOR);
+    this._readout.addChild(this._readoutGlyph);
+
+    this._readout.y = top + glyph / 2;
+    this._updateReadout();
+  }
+
+  // Re-centred on every change: `0/15` and `10/15` are different widths, and a
+  // readout that shifts as it fills reads as the pile moving.
+  _updateReadout() {
+    if (!this._readout) return;
+
+    const { gap, glyph } = Tally.READOUT;
+    this._readoutText.text = `${this.count}/${this.capacity}`;
+
+    const width = this._readoutText.width + gap + glyph;
+    this._readoutText.x = Math.round(this.postX - width / 2);
+    this._readoutGlyph.x = Math.round(this._readoutText.x + this._readoutText.width + gap);
+  }
+
   // ------------------------------------------------------------------- state
 
   // Takes ownership of one box arriving through the pipe and stands it in the
@@ -253,6 +326,7 @@ export class Tally extends Container {
     await tween(box, { x: this._slotX(box, slot) }, Tally.SLIDE_MS);
 
     this.count++;
+    this._updateReadout();
 
     // A course has closed: make room for the next five. The last course has
     // nowhere to go and does not drop, which is what "full" looks like — the
@@ -283,5 +357,6 @@ export class Tally extends Container {
     this.count = 0;
     this._dropped = 0;
     this._pan.y = 0;
+    this._updateReadout();
   }
 }

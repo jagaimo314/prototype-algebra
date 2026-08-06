@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { Crate } from './Crate.js';
 import { UnitTile } from './UnitTile.js';
+import { VariableTile } from './VariableTile.js';
 import { theme } from '../theme.js';
 
 // What the customer wants, said without words: what they hand you, an arrow, and
@@ -51,7 +52,15 @@ export class RequestBubble extends Container {
     this._content.removeChildren().forEach((child) => child.destroy({ children: true }));
     this._body.clear();
 
-    const label = request.label ?? 'x';
+    // **Stated in the same face the deck will carry.** A request showing a
+    // lettered crate while the run carries a crossed one is showing a different
+    // thing, which is the reason the machination bubble takes the consist's mode
+    // too rather than defaulting.
+    const face = VariableTile.cargoFace(
+      request.displayMode ?? VariableTile.DEFAULT_DISPLAY_MODE,
+      request.label ?? 'x',
+    );
+
     const from = measure(request.in);
     const to = measure(request.out);
 
@@ -65,13 +74,13 @@ export class RequestBubble extends Container {
     const baseline = contentHeight / 2;
     let x = -contentWidth / 2;
 
-    x = this._layGroup(request.in, label, x, baseline);
+    x = this._layGroup(request.in, face, x, baseline);
 
     x += GAP;
     this._content.addChild(arrow(x, baseline - contentHeight / 2));
     x += ARROW_LENGTH + GAP;
 
-    this._layGroup(request.out, label, x, baseline);
+    this._layGroup(request.out, face, x, baseline);
 
     if (this._withBubble) {
       this._drawBubble(contentWidth + PADDING * 2, contentHeight + PADDING * 2);
@@ -80,11 +89,11 @@ export class RequestBubble extends Container {
 
   // Crates first, then units, so the row reads the way the expression is
   // written: the unknowns, then the ones. Same order Consist lays out in.
-  _layGroup({ crates = 0, units = 0 } = {}, label, startX, baseline) {
+  _layGroup({ crates = 0, units = 0 } = {}, face, startX, baseline) {
     let x = startX;
 
     for (let i = 0; i < crates; i++) {
-      const crate = new Crate({ label });
+      const crate = new Crate(face);
       crate.position.set(x + Crate.WIDTH / 2, baseline);
       this._content.addChild(crate);
       x += Crate.WIDTH;

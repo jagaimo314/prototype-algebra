@@ -113,6 +113,21 @@ export class VariableTile extends Tile {
       : { label: value, brace: Crate.BRACE.NONE, labelPlacement: Crate.LABEL_PLACEMENT.CENTRE };
   }
 
+  // The same choice, for an unknown drawn as **cargo** rather than as a tile:
+  // the row on the deck, and the row a customer states a request in.
+  //
+  // It differs from `crateFace` in the symbolic case only, and deliberately —
+  // cargo keeps the brace and the corner stencil it has always been drawn with,
+  // which is what makes a crate on the belt read as a crate. Only the crossed
+  // face is shared. This exists because two callers now need that rule and a
+  // conditional written out twice is one drift away from a bubble and a deck
+  // disagreeing about what the same value looks like.
+  static cargoFace(displayMode, label = VariableTile.DEFAULT_SYMBOL) {
+    return displayMode === VariableTile.DISPLAY.VISUAL
+      ? VariableTile.crateFace(displayMode)
+      : { label };
+  }
+
   // Tile repaints a fill to change colour; a crate is line art on paper and has
   // no single fill to repaint, so colour lands as a tint over the whole drawing.
   // That is enough for the two things colour is used for on this tile — graying

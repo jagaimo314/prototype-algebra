@@ -60,7 +60,12 @@ app.stage.addChild(focusLayer);
 let request = REQUESTS[0];
 let index = 0;
 
-const schematic = new SchematicScene(app.stage, { request, closable: true, tally: true });
+// **One station, so the question is which machine — not which order.** With two
+// or more the player is choosing an arrangement as well as an operator, and the
+// first lesson is only that `+3` and `×3` are different things. The run keeps
+// its full length either way: the belt has to reach the wall, so the surplus
+// cells stay as plain conveyor rather than coming off the end.
+const schematic = new SchematicScene(app.stage, { request, closable: true, tally: true, stations: 1 });
 focusLayer.addChild(schematic);
 
 // ------------------------------------------------------------- the transition
@@ -150,7 +155,6 @@ async function lower() {
   ]);
 
   focusLayer.visible = false;
-  schematic.putAway();
 
   transitioning = false;
   gate();

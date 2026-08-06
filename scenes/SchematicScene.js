@@ -13,8 +13,8 @@ import { Consist } from '../components/Consist.js';
 import { DriveLever } from '../components/DriveLever.js';
 import { Ledger } from '../components/Ledger.js';
 import { Tally } from '../components/Tally.js';
-import { SheetPin } from '../components/SheetPin.js';
-import { RequestBubble } from '../components/RequestBubble.js';
+import { DebugButton } from '../components/DebugButton.js';
+import { VariableLegend } from '../components/VariableLegend.js';
 import { UnitTile } from '../components/UnitTile.js';
 import { VariableTile } from '../components/VariableTile.js';
 import { Operand } from '../components/Operand.js';
@@ -29,8 +29,9 @@ import {
   CRATE_CELL,
   LEDGER,
   TALLY,
+  LEGEND,
   LEVER,
-  PIN,
+  RETURN,
   CARD,
 } from '../layout.js';
 
@@ -49,7 +50,7 @@ import {
 //
 // Events:
 //   runcomplete      — the drive finished; payload is the final contents
-//   schematicclosed  — the pin was pulled (only when `closable`)
+//   schematicclosed  — RETURN was pressed (only when `closable`)
 export class SchematicScene extends Container {
   // How long the consist takes to cross one cell, and how long it stands at a
   // machine before and after the work.
@@ -132,6 +133,7 @@ export class SchematicScene extends Container {
     tally = false,
     machinations = false,
     cells,
+    stations,
   } = {}) {
     super();
 
@@ -166,6 +168,25 @@ export class SchematicScene extends Container {
     this.stationCells = [];
     for (let cell = CRATE_CELL + 1; cell < this.cells - 1; cell += 2) this.stationCells.push(cell);
 
+    // **Fewer operations is fewer stations, never a shorter run.** Open stations
+    // read as places something is missing rather than as places something could
+    // go, so a lesson with two operations in it wants two — but the belt still
+    // has to reach the wall, and the wall does not move. So the surplus cells
+    // stay in the run and simply stop being stations: they are plain conveyor,
+    // and the deck between the last machine and the equals sign is where the
+    // answer lies while it is being read.
+    //
+    // **They are taken from the middle of the run, not the head of it.** A lone
+    // station at the first cell leaves the whole belt trailing off to its right
+    // and reads as the start of a chain that was never finished; the same
+    // station in the centre reads as the one place something goes, with an
+    // approach on one side and a run-out on the other. On a seven-cell run that
+    // puts it at cell 3, which is the belt's own midpoint.
+    if (stations !== undefined) {
+      const from = Math.floor((this.stationCells.length - stations) / 2);
+      this.stationCells = this.stationCells.slice(Math.max(0, from), Math.max(0, from) + stations);
+    }
+
     this.exitCell = this.cells - 1;
 
     this._homePositions = new Map();
@@ -183,8 +204,8 @@ export class SchematicScene extends Container {
 
     if (ledger) this._buildLedger();
     this._buildLever();
-    this._buildWorkOrder();
-    if (closable) this._buildPin();
+    this._buildVariableLegend();
+    if (closable) this._buildReturn();
 
     this._trayLayer = new Container();
     this.addChild(this._trayLayer);
@@ -293,6 +314,7 @@ export class SchematicScene extends Container {
       depth: SHEET.height - SHEET.margin - BELT.deckY,
       width: SHEET.width - SHEET.margin - TALLY.x,
       reach: TALLY.x - this._lastAxisX(),
+      capacity: TALLY.capacity,
     });
 
     this.tally.position.set(TALLY.x, BELT.deckY);
@@ -419,30 +441,64 @@ export class SchematicScene extends Container {
     this.lever.on('driverthrown', () => this.runDrive());
   }
 
-  // The request, restated on the drawing itself: the same row of glyphs the
-  // customer's bubble carries, minus the bubble, pinned in the top margin.
+  // **What an unknown is worth**, in the sheet's top-right, stated in carriers
+  // rather than in a sentence about carriers: one variable carrier, an equals
+  // sign, and the five it stands for.
   //
-  // Without it the player has to put the drawing down to remember what they are
-  // building. The top margin is exactly the band the sheet reserves for its key,
-  // and a target is a key — so this is the part that actually retires "nothing
-  // on the board states the goal". The bubble alone only states it in the other
-  // room.
-  _buildWorkOrder() {
-    this.workOrder = new RequestBubble(this._stage, { bubble: false });
-    this.workOrder.position.set(Math.round(SHEET.width / 2), Math.round(SHEET.topMargin / 2));
-    this.sheet.addChild(this.workOrder);
+  // This is the sheet's *key*, which is the band's job — and it replaces the
+  // work order that used to sit here restating the customer's target. The two
+  // cannot share the margin, and between "what you are aiming at" and "what the
+  // thing on the belt is worth", only the second is unavailable anywhere else:
+  // the customer is still holding the request up at the window.
+  //
+  // Right-aligned off its own measured row rather than a typed-in x, because
+  // the row's length depends on the `=` glyph's metrics. It runs into the corner
+  // the drawing pin used to hold, which is now free.
+  _buildVariableLegend() {
+    this.variableLegend = new VariableLegend(this._stage, {
+      displayMode: this._request.displayMode ?? VariableTile.DEFAULT_DISPLAY_MODE,
+      ...(this._request.label === undefined ? {} : { symbol: this._request.label }),
+    });
+
+    // Measured off the **drawn row**, not the container's bounds: a legend
+    // reserves padding around itself for the attention ring, which is invisible
+    // until it is pulsed and would otherwise push the row off the top of the
+    // paper and in from the right by ten on each side.
+    const last = this.variableLegend.units.at(-1);
+    const rowWidth = last ? last.x + last.unitSize : this.variableLegend.width;
+    const rowHeight = this.variableLegend.key.unitSize;
+
+    // Centred in the band the border actually leaves, not in the whole margin:
+    // the ruled border and its zone ticks occupy the first few pixels of the
+    // paper, so measuring from 0 puts the row through them.
+    this.variableLegend.position.set(
+      Math.round(LEGEND.right - rowWidth),
+      Math.round((Sheet.BORDER_INSET + SHEET.topMargin - rowHeight) / 2),
+    );
+    this.sheet.addChild(this.variableLegend);
   }
 
-  // The way out, when there is somewhere to go back to. A pin rather than a
-  // button for the same reason the drive is a lever: the board carries no words,
-  // so the shape has to say it. Parented to the sheet, like the legend, so it
-  // travels with the paper.
-  _buildPin() {
-    this.pin = new SheetPin();
-    this.pin.position.set(PIN.x, PIN.y);
-    this.sheet.addChild(this.pin);
+  // The way out, when there is somewhere to go back to.
+  //
+  // **It is a labelled button on the table, not a control on the drawing.** The
+  // pin that used to do this sat in the sheet's top-right corner and read as
+  // part of the apparatus — which is what a board carrying no words is supposed
+  // to achieve, but it also put a way of leaving *inside* the thing you are
+  // working on, in the corner the variable legend now wants. Moving it off the
+  // paper says what it is: this one is tooling, and tooling is allowed a word.
+  //
+  // Added to the scene rather than the sheet, so it stays on the table and does
+  // not travel with the paper the way the legend and the lever do.
+  _buildReturn() {
+    this.returnButton = new DebugButton({
+      label: 'RETURN',
+      width: RETURN.width,
+      height: RETURN.height,
+    });
+    this.returnButton.position.set(RETURN.x, RETURN.y);
+    this.addChild(this.returnButton);
 
-    this.pin.on('pinpulled', () => this.emit('schematicclosed', this));
+    this.returnButton.on('pressed', () => this.emit('schematicclosed', this));
   }
 
   // ------------------------------------------------------------------- state
@@ -483,32 +539,13 @@ export class SchematicScene extends Container {
     // put every drive the right way round again.
     for (const { belt } of this.segments) belt.setDirection(SchematicScene.RUN_DIRECTION);
 
-    // A run with nothing to hit is not a goal, so a board that was handed no
-    // target states none. That is game.html's case, and it is why the margin is
-    // empty there rather than carrying an arrow pointing at nothing.
-    this.workOrder.visible = Boolean(request.out);
-    if (request.out) this.workOrder.setRequest(request);
-
     this._resetLedger();
     this.lever.reset();
-    this.pin?.reset();
 
     // A chain the player was given rather than built. Nothing produces these
     // yet; the option exists so that when a docket arrives with a machine
     // already on it, it goes in through the same door a dropped one does.
     for (const spec of machines) this._placeGiven(spec);
-  }
-
-  // The drawing has been put back on the desk. Called once the lift has finished
-  // running backwards, so anything undone here is undone off-screen.
-  //
-  // The pin is the reason this exists. It latches when it is pulled — that is
-  // what makes a thrown control stay visibly thrown — so without something to
-  // push it back in, it works exactly once and the second close does nothing.
-  // `load` resets it too, but `load` only runs on a delivery, and closing the
-  // drawing is not delivering it.
-  putAway() {
-    this.pin?.reset();
   }
 
   _clearPlaced() {

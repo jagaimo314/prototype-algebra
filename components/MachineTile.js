@@ -33,6 +33,17 @@ export class MachineTile extends Tile {
   // the machine's top edge, so the boxes read as sitting *in* the hopper's mouth.
   static OPERAND_LIFT = 4;
 
+  // **Whether the operand's boxes are drawn.** Off: the operator plate already
+  // carries the number in type, so the boxes above the hopper say it a second
+  // time and the machine reads as two statements rather than one.
+  //
+  // The block is still *built* and still holds the value — it is hidden, not
+  // skipped — so `setNumber`, `spend` and the fold all keep working on it. What a
+  // fold looks like with this off is an open question: the boxes it carries from
+  // one machine to the next are the whole point of that animation, and they are
+  // now invisible. Recorded in docs/presentation-log.md.
+  static SHOW_OPERAND = false;
+
   // `legs: false` for a machine that will stand in a conveyor cell — see
   // MachineDrawing. It travels through Tile's option bag because _createVisual
   // runs before this constructor's own body does.
@@ -137,6 +148,7 @@ export class MachineTile extends Tile {
       // block is its own drawing at its own scale, not part of the machine's.
       this.operand = new Operand(charges);
       this.operand.position.set(this.unitSize / 2, -MachineTile.OPERAND_LIFT);
+      this.operand.visible = MachineTile.SHOW_OPERAND;
       this.addChild(this.operand);
       return;
     }
