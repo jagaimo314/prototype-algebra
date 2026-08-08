@@ -117,19 +117,29 @@ export class MachineTile extends Tile {
   }
 
   addMachineFunction(machineFunction) {
-    const charges = machineFunction.number;
+    const held = machineFunction.number;
 
-    // The magazine's ten slots are a drawing limit — the tube only has the body's
-    // inner height to stand in. An operand has no such ceiling: it is a value,
-    // and a fold can push it past ten (`+3` under a `×4` is twelve). The boxes go
-    // short in that case rather than the machine refusing to exist, so only the
-    // magazine path enforces the cap.
-    const capped = this._showsOperand ? Infinity : MachineTile.MAX_CHARGES;
+    // **A held value is not always a count**, and neither drawing of one can show a
+    // fraction. A `÷½` machine holds half of one box: that is not half a firing, so a
+    // `Magazine`'s slots cannot state it, and it is not half an outline box, so an
+    // `Operand`'s block cannot either. A non-integer number is therefore allowed and gets
+    // **neither** — the plate carries it alone until there is a drawing for a fraction of
+    // a held value. See `DivisionWindow` and `test/division-machine.html`.
+    const countable = Number.isInteger(held);
 
-    if (!Number.isInteger(charges) || charges < 1 || charges > capped) {
-      throw new Error(
-        `MachineTile can only draw 1 to ${capped} charges, got ${charges}`,
-      );
+    if (countable) {
+      // The magazine's ten slots are a drawing limit — the tube only has the body's
+      // inner height to stand in. An operand has no such ceiling: it is a value,
+      // and a fold can push it past ten (`+3` under a `×4` is twelve). The boxes go
+      // short in that case rather than the machine refusing to exist, so only the
+      // magazine path enforces the cap.
+      const capped = this._showsOperand ? Infinity : MachineTile.MAX_CHARGES;
+
+      if (held < 1 || held > capped) {
+        throw new Error(`MachineTile can only draw 1 to ${capped} charges, got ${held}`);
+      }
+    } else if (!(held > 0)) {
+      throw new Error(`A machine's held value must be positive, got ${held}`);
     }
 
     this.machineFunction = machineFunction;
@@ -143,10 +153,13 @@ export class MachineTile extends Tile {
     machineFunction.y = centre.y * ratio;
     this.addChild(machineFunction);
 
+    // Nothing countable to draw: no tube, no block, just the plate.
+    if (!countable) return;
+
     if (this._showsOperand) {
       // Above the hopper, in tile-local pixels rather than NOMINAL units — the
       // block is its own drawing at its own scale, not part of the machine's.
-      this.operand = new Operand(charges);
+      this.operand = new Operand(held);
       this.operand.position.set(this.unitSize / 2, -MachineTile.OPERAND_LIFT);
       this.operand.visible = MachineTile.SHOW_OPERAND;
       this.addChild(this.operand);
@@ -158,7 +171,7 @@ export class MachineTile extends Tile {
     // Added after the drawing so it reads as fixed to the machine's face.
     const { x, floor, width, pitch } = MachineDrawing.MAGAZINE;
     this.magazine = new Magazine({
-      capacity: charges,
+      capacity: held,
       pitch,
       width,
       strokeWidth: MachineDrawing.DETAIL_WIDTH,
@@ -220,6 +233,23 @@ export class MachineTile extends Tile {
     this.addChildAt(card, 0);
     this.card = card;
     this.hitArea = new Rectangle(-inset.x, -inset.y, card.cardWidth, card.cardHeight);
+
+    // A flippable card carries the control and this owns the consequence, so the two are
+    // wired here rather than at every call site that builds a tray.
+    if (card.flippable) card.on('fliptapped', () => this.flip());
+  }
+
+  // **Turns the machine over into its inverse** — `×3` becomes `÷3`, keeping the number. See
+  // `MachineFunction.INVERSE` for why the number is untouched.
+  //
+  // Only meaningful while the machine is still on a card: one standing in the run is
+  // committed, and nothing offers this there. Emits `machineflipped` so a scene can react —
+  // re-record a ledger row, say — without having to poll the plate.
+  flip() {
+    if (!this.machineFunction?.flip()) return false;
+
+    this.emit('machineflipped', this);
+    return true;
   }
 
   // Once the machine is placed on the sheet it stops being a card and becomes

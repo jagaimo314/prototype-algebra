@@ -8,6 +8,8 @@ import { MachineTile } from '../components/MachineTile.js';
 import { MachineFunction } from '../components/MachineFunction.js';
 import { MachinationsWindow } from '../components/MachinationsWindow.js';
 import { AdditionWindow } from '../components/AdditionWindow.js';
+import { DivisionWindow } from '../components/DivisionWindow.js';
+import { SubtractionWindow } from '../components/SubtractionWindow.js';
 import { Crate } from '../components/Crate.js';
 import { Consist } from '../components/Consist.js';
 import { DriveLever } from '../components/DriveLever.js';
@@ -19,6 +21,7 @@ import { UnitTile } from '../components/UnitTile.js';
 import { VariableTile } from '../components/VariableTile.js';
 import { Operand } from '../components/Operand.js';
 import { tween } from '../utils/animate.js';
+import { openCarrier, retireCarrier, spendLegend } from '../utils/convertVariable.js';
 import { nextOperation, foldedNumber } from '../utils/precedence.js';
 import {
   BOARD,
@@ -182,10 +185,14 @@ export class SchematicScene extends Container {
     // station in the centre reads as the one place something goes, with an
     // approach on one side and a run-out on the other. On a seven-cell run that
     // puts it at cell 3, which is the belt's own midpoint.
-    if (stations !== undefined) {
-      const from = Math.floor((this.stationCells.length - stations) / 2);
-      this.stationCells = this.stationCells.slice(Math.max(0, from), Math.max(0, from) + stations);
-    }
+    //
+    // **Every station is built; how many are *offered* is a property of the
+    // request.** It used to be sliced away here, which made the count a fact
+    // about the board and fixed for its lifetime — and a booth that cycles
+    // through lessons needs one request asking for a single operator and the
+    // next asking for an order, on the same board. So this is only the default
+    // for a request that does not say, and `load` is what actually decides.
+    this._defaultStations = stations;
 
     this.exitCell = this.cells - 1;
 
@@ -196,16 +203,21 @@ export class SchematicScene extends Container {
     this._buildTable();
     this._buildRun();
 
-    // The wall goes down after the run and before the cargo: its pipe reaches
-    // back over the last barrel, so it has to cover the belt — and the consist
-    // travels in front of everything, so it has to come last.
-    if (tally) this._buildTally();
+    // The consist first, then the wall on top of it: the pipe's strokes are the
+    // heaviest line on the sheet and a box crossing reads *against* them, so the
+    // wall has to be the thing in front. It still goes on before the ledger, the
+    // lever and the legend — the legend's row shares the top margin with the
+    // rule's upper end, and it is the legend that should win there.
     this._buildConsist();
+    if (tally) this._buildTally();
 
     if (ledger) this._buildLedger();
     this._buildLever();
-    this._buildVariableLegend();
     if (closable) this._buildReturn();
+
+    // No legend here: `load` builds it, because what an unknown is worth belongs
+    // to the request. It is added to the sheet last either way, which is the
+    // z-order it wants.
 
     this._trayLayer = new Container();
     this.addChild(this._trayLayer);
@@ -288,7 +300,10 @@ export class SchematicScene extends Container {
       zone.position.set(origin.x, origin.y);
       this.runLayer.addChild(zone);
 
-      return { cell, zone, origin, machine: null };
+      // `offered` is whether this request is using the cell. An unoffered
+      // station is not a station at all this time round: no outline, and a
+      // machine dropped on it goes home. `load` sets it.
+      return { cell, zone, origin, machine: null, offered: true };
     });
 
     this.segments = [];
@@ -296,10 +311,20 @@ export class SchematicScene extends Container {
   }
 
   // Stands on the deck, so it goes on after everything the deck is made of —
-  // including the wall, whose pipe it has to travel into.
+  // but **under the wall**, which is added next and draws over it.
+  //
+  // Everything that travels the deck shares this one band: the row itself, and
+  // whatever leaves it on the way to the scale. A box crossing the bore has to
+  // pass *behind* the pipe's strokes — they are the heaviest line on the sheet
+  // and they are what the crossing is read against — so a member detached
+  // mid-discharge has to land here. Handing it to `this.sheet` instead would
+  // `addChild` it on top of the very wall it is supposed to be going through.
   _buildConsist() {
+    this._cargoLayer = new Container();
+    this.sheet.addChild(this._cargoLayer);
+
     this.consist = new Consist(this._stage, { label: this._request.label ?? 'x' });
-    this.sheet.addChild(this.consist);
+    this._cargoLayer.addChild(this.consist);
   }
 
   // **The far side of the equals sign.** A rule across the sheet with a pipe
@@ -454,11 +479,28 @@ export class SchematicScene extends Container {
   // Right-aligned off its own measured row rather than a typed-in x, because
   // the row's length depends on the `=` glyph's metrics. It runs into the corner
   // the drawing pin used to hold, which is now free.
+  // **Rebuilt for every request, not built once.** Two reasons, and either alone
+  // would be enough: what an unknown is worth is the request's to say, and a
+  // legend that has been *spent* stays spent — `compact()` is one-way, so a
+  // board that kept its first legend would greet every later request with a
+  // claim already made and never state it again.
+  //
+  // It is hidden outright when no crate appears on either side of the request. A
+  // key for something that is not on the paper is worse than no key: the third
+  // lesson is about the order two machines run in, and an unknown standing in
+  // the corner of it is a question nobody asked.
   _buildVariableLegend() {
+    this.variableLegend?.removeFromParent();
+    this.variableLegend?.destroy({ children: true });
+
     this.variableLegend = new VariableLegend(this._stage, {
       displayMode: this._request.displayMode ?? VariableTile.DEFAULT_DISPLAY_MODE,
+      ...(this._request.worth === undefined ? {} : { units: this._request.worth }),
       ...(this._request.label === undefined ? {} : { symbol: this._request.label }),
     });
+
+    this.variableLegend.visible =
+      (this._request.in?.crates ?? 0) > 0 || (this._request.out?.crates ?? 0) > 0;
 
     // Measured off the **drawn row**, not the container's bounds: a legend
     // reserves padding around itself for the attention ring, which is invisible
@@ -518,6 +560,13 @@ export class SchematicScene extends Container {
     // no cargo at all.
     this._unclipConsist();
 
+    // Which cells this one opens, and what its unknown is worth. Both are the
+    // request's to say and both have to be settled before the board is dressed:
+    // `_clearPlaced` puts every zone back to whatever is offered *now*, and the
+    // legend is what the run will spend when a crate reaches the wall.
+    this._setOfferedStations(request.stations ?? this._defaultStations);
+    this._buildVariableLegend();
+
     this._clearPlaced();
     this._buildTray(request.tray ?? []);
 
@@ -546,6 +595,62 @@ export class SchematicScene extends Container {
     // yet; the option exists so that when a docket arrives with a machine
     // already on it, it goes in through the same door a dropped one does.
     for (const spec of machines) this._placeGiven(spec);
+
+    // After the given machines, and after `lever.reset()` put the handle back —
+    // reset re-enables it, so this has the last word on whether it may be thrown.
+    this._syncLever();
+  }
+
+  // **Whether the drive may be thrown at all.**
+  //
+  // A request may say `requiresFilledStations`, which means the run is not an
+  // expression until every cell it opened holds a machine. That is what stops a
+  // request whose answer is the identity — `x → x`, where a `+2` and a `−2` undo
+  // each other — from being satisfied by throwing the lever on an empty board.
+  // Grading cannot be what catches it: `utils/request.js` deliberately never looks
+  // at what was placed, because `1 → 4` is `×4` or `+3` or `×2` twice and refusing
+  // the long way round would be a rule the board never advertised.
+  //
+  // **It gates the lever rather than refusing the run**, so the board says it with
+  // a mechanism instead of a message: an unloaded run has nothing to drive, the
+  // handle does not move, and the cursor stops offering. `DriveLever.enabled`
+  // already existed for exactly this. It has no distinct *drawing* yet, which is
+  // the thing to watch when playing it — see the rough edges.
+  get _chainReady() {
+    if (!this._request?.requiresFilledStations) return true;
+    return this.stations.every((station) => !station.offered || station.machine);
+  }
+
+  _syncLever() {
+    const ready = this._chainReady;
+
+    this.lever.enabled = ready && !this.lever.thrown;
+    this.lever.cursor = this.lever.enabled ? 'pointer' : 'default';
+  }
+
+  // **Which of the run's cells this request opens.** Undefined means all of
+  // them; a count takes that many from the middle, for the reason the station
+  // cells are derived from the middle in the first place — a lone open cell at
+  // the head of the run reads as a chain that was never finished.
+  //
+  // Nothing about the belt changes. An unoffered cell is plain conveyor, which
+  // is exactly what an offered-but-empty one is too: the run only breaks where a
+  // machine actually stands.
+  _setOfferedStations(count) {
+    const all = this.stations.length;
+    const offered = count === undefined ? all : Math.max(0, Math.min(all, count));
+    const from = Math.floor((all - offered) / 2);
+
+    this.stations.forEach((station, i) => {
+      station.offered = i >= from && i < from + offered;
+    });
+  }
+
+  // What the sheet says an unknown is worth, for whoever is grading. Read off
+  // the legend rather than off the request, because the legend is the thing
+  // making the claim — and it is the same number the wall opens a crate into.
+  get unknownWorth() {
+    return this.variableLegend?.unitCount ?? 0;
   }
 
   _clearPlaced() {
@@ -558,7 +663,7 @@ export class SchematicScene extends Container {
         station.machine = null;
         emptied = true;
       }
-      station.zone.visible = true;
+      station.zone.visible = station.offered;
     }
 
     // Every cell is open again, so the run closes back up into one belt. Guarded
@@ -662,7 +767,7 @@ export class SchematicScene extends Container {
 
   _onMachineDrop(machineTile) {
     const station = this.stations.find(
-      (candidate) => !candidate.machine && candidate.zone.accepts(machineTile),
+      (candidate) => candidate.offered && !candidate.machine && candidate.zone.accepts(machineTile),
     );
 
     if (!station) {
@@ -698,6 +803,9 @@ export class SchematicScene extends Container {
     this._rebuildSegments();
 
     this._recordPlacements();
+
+    // This may have been the machine the drive was waiting for.
+    this._syncLever();
   }
 
   // A machine that arrived already placed. Same door as a dropped one, minus the
@@ -730,6 +838,13 @@ export class SchematicScene extends Container {
 
   async runDrive() {
     if (this._driving) return;
+
+    // The lever is already gated on this, so nothing on the board can get here with
+    // an unfinished chain. Checked anyway, because `runDrive` is public and the
+    // probe calls it — a rule enforced only by the control that happens to be wired
+    // to it is a rule that stops holding the moment something else drives the run.
+    if (!this._chainReady) return;
+
     this._driving = true;
 
     // Nothing may be placed once the run is moving — a chain that changed under
@@ -759,7 +874,7 @@ export class SchematicScene extends Container {
 
     // Out the far end, whatever happened on the way — and through the wall, if
     // there is one to go through.
-    await this._travelConsistTo(this.exitCell);
+    await this._slideConsistTo(this._runOutX());
     if (this.tally) await this._discharge();
 
     this._driving = false;
@@ -874,30 +989,132 @@ export class SchematicScene extends Container {
 
     this._clipConsistLeftOf(boreX);
 
-    // Stand the head of the row on the bore — **but never pull it backwards to
-    // get there.** A row wide enough to reach the wall from the exit cell is
-    // already lying across it, and winding it back to line up would be the one
-    // moment in the whole run where the cargo travels right to left. It feeds
-    // from where it stands instead, and the boxes already past the rule are cut
-    // off by the clip, which is the truth: they are in the pipe.
+    // Stand the head of the row at the **entrance** — its leading edge on the
+    // pipe's mouth, wholly outside the pipe.
     //
-    // That only happens to a row that has outgrown the run, which is a problem
-    // the scale narrows rather than solves — see the rough edges.
-    await this._slideConsistTo(
-      Math.max(this.consist.x, boreX - this.consist.consistWidth / 2),
-    );
+    // Normally this has already happened: `_runOutX` is where the run's last
+    // move put it, so this is a zero-distance no-op that `_slideTo` returns from
+    // without tweening. It stays because it is what *states* the invariant the
+    // loop below runs on, and because one case still needs it — a row that
+    // emerged from the final station already lying across the wall has nowhere
+    // forward to go and has to be squared up against the pipe before any of it
+    // can cross. That is the collection having outgrown the deck it is standing
+    // on, which the scale narrows rather than solves; see the rough edges.
+    await this._slideConsistTo(this._runOutX());
 
+    // **The invariant is that the leading member stands at the entrance** — its
+    // leading edge on the pipe's mouth, whatever kind it is — established by the
+    // approach above and restored by every turn below. The restoring move is
+    // still exactly one box, because every member is one box wide: what the
+    // entrance is measured *from* changed, what a turn of the run is worth did
+    // not.
+    //
+    // **The belt never carries anything into the pipe.** It brings a member up
+    // to that line and stops; the crossing is something a box does on its own,
+    // after it has left the row. That is the whole reason the line is the
+    // entrance and not the bore: a crate has to be able to stop somewhere it can
+    // open, and a stop line it has already overshot is one it can only reach by
+    // backing up. What the two kinds do differently is only what happens *at*
+    // the entrance — a unit leaves and crosses, a crate opens and sends what it
+    // is worth across in its place — and both end by bringing the row on one
+    // box, which stands the next member in exactly the same spot.
     while (this.consist.members.length) {
-      await this._slideConsistTo(this.consist.x + Tally.BOX, { rate: SchematicScene.MOUTH_MS });
+      if (this.consist.leading instanceof Crate) await this._openAtWall();
+      else await this._crossFromRow(boreX);
 
-      // Parked in the sheet for the instant between leaving the row and being
-      // taken on by the scale, which reparents it again into the pan. Both hops
-      // do the round-trip, so neither is visible.
-      const box = this.consist.detachLeading(this.sheet);
-      await this.tally.admit(box);
+      if (this.consist.members.length) await this._feedOn();
     }
 
     this._unclipConsist();
+  }
+
+  // One box of travel at the mouth rate, which stands the next member at the
+  // entrance — the pacing of the whole discharge. There is no per-frame
+  // bookkeeping about who has crossed because a box is exactly what one move is
+  // worth.
+  _feedOn() {
+    return this._slideConsistTo(this.consist.x + Tally.BOX, { rate: SchematicScene.MOUTH_MS });
+  }
+
+  // A unit leaving the row at the entrance and going over on its own.
+  //
+  // Parked in the sheet for the moment between leaving the row and being taken
+  // on by the scale, which reparents it again into the pan. Both hops do the
+  // round-trip, so neither is visible.
+  async _crossFromRow(boreX) {
+    const unit = this.consist.detachLeading(this._cargoLayer);
+    await this._crossBore(unit, boreX);
+    await this.tally.admit(unit);
+  }
+
+  // **The crossing itself**, and the one move every box that reaches the scale
+  // makes: from the entrance, through the pipe, to wholly past the rule — two
+  // boxes of travel at the mouth rate, so the scale's own slide brings the box
+  // out of the wall rather than out of nothing.
+  //
+  // A unit off the row and a unit out of a crate start from precisely the same
+  // line, because a crate stands at the entrance and stages what it gives up on
+  // its own centre — so this is one motion with one rate, not two that happen to
+  // look alike.
+  _crossBore(box, boreX) {
+    return this._slideTo(box, boreX, SchematicScene.MOUTH_MS);
+  }
+
+  // **An unknown opening at the entrance.**
+  //
+  // A crate cannot be weighed. The scale counts boxes worth one, and what an
+  // unknown is worth is a claim the sheet makes in its `VariableLegend` rather
+  // than something the run carries — so a crate never crosses, and **never goes
+  // anywhere near the pipe to begin with.** It is already standing at the
+  // entrance when this is called: the run stops every member with its leading
+  // edge on the pipe's mouth, so there is no overshoot to correct and nothing to
+  // back out of. It simply opens where the belt left it — the legend spends
+  // itself, the crate pulses, and the legend's own count of units comes out of
+  // it one at a time, each making the same crossing from the same line a unit
+  // off the row makes. The row behind never moves while a crate opens, which is
+  // what lets crates open right to left without anything on the deck travelling
+  // backwards.
+  //
+  // **The entrance is what makes the crossing visible.** A crate resting against
+  // the rule would stage its units already touching it, with nothing to be seen
+  // crossing — they would read as vanishing on the spot rather than travelling
+  // anywhere. Held off at the mouth, every unit it gives up gets the same full
+  // approach and passage the run gives anything else. Nothing here is masked:
+  // the crate and its units are ordinary members of the sheet like anything else
+  // briefly parked there between hops, not cargo shown through a mouth.
+  async _openAtWall() {
+    const boreX = this.tally.boreX;
+
+    const crate = this.consist.detachLeading(this._cargoLayer);
+
+    // Spends the legend's claim the moment the first crate needs it, so the
+    // claim and the crate giving it up read as one statement. A second or third
+    // crate in the same discharge finds it already spent — `spendLegend` is the
+    // same no-op guard `compact()` always was — and goes straight to its own
+    // half.
+    await spendLegend(this.variableLegend);
+
+    const { units } = await openCarrier(crate, {
+      count: this.variableLegend.unitCount,
+      stage: this._stage,
+    });
+
+    // The same crossing a unit off the row makes, from the same line — the crate
+    // stands at the entrance and stages what it gives up on its own centre, so
+    // these start exactly where a member of the row would have.
+    //
+    // The order they leave in does not matter: they are identical drawings
+    // stacked on one spot, so which one goes is not a thing the run can see.
+    // Where each one *lands* is `Tally.admit`'s business, and the scale fills
+    // its courses right to left so that nothing ever crosses anything.
+    for (const unit of units) {
+      await this._crossBore(unit, boreX);
+      await this.tally.admit(unit);
+    }
+
+    await retireCarrier(crate);
+    crate.removeFromParent();
+    crate.destroy({ children: true });
   }
 
   // The row going into the inlet. It ends with the whole row past the mouth: the
@@ -964,9 +1181,18 @@ export class SchematicScene extends Container {
 
   _clipConsist(fromX, toX) {
     this._unclipConsist();
+    this._consistClip = this._deckClip(this.consist, fromX, toX);
+  }
 
+  // The window itself: a stretch of the deck between two x's, reaching high
+  // enough to clear the tallest thing that can stand on it. **A mask has exactly
+  // one owner**, so anything else travelling the same line — a crate opening at
+  // the wall, and the units it gives up — needs its own cut on the same edge
+  // rather than a share of the consist's.
+  _deckClip(object, fromX, toX) {
     const { CLIP_RISE, CLIP_DROP } = SchematicScene;
-    this._consistClip = this._clip(this.consist, {
+
+    return this._clip(object, {
       x: fromX,
       y: BELT.deckY - CLIP_RISE,
       width: toX - fromX,
@@ -1042,8 +1268,26 @@ export class SchematicScene extends Container {
       (other) => !other.spent && other.station.cell > link.station.cell,
     );
 
-    if (!ahead) return this._cellX(this.exitCell);
+    if (!ahead) return this._runOutX();
     return this._inletX(ahead.station) - this.consist.consistWidth / 2;
+  }
+
+  // **Where the run ends**: the pipe's mouth when there is a wall to go through,
+  // and the exit cell when there is not.
+  //
+  // A cell places the row's **centre**, so where its leading edge lands depends
+  // on how wide the row happens to be — and past three boxes that puts the head
+  // beyond the mouth and lying in the pipe before the discharge has begun. Since
+  // the discharge then advances the row by a fixed box per member, every member
+  // after it inherits the same overshoot: each one comes to rest with its middle
+  // on the mouth instead of its leading edge, and crosses from there.
+  //
+  // Standing the row on the mouth instead makes the last move of the run the
+  // same move the discharge would otherwise have to make — so the row arrives
+  // aligned, in one forward move, and nothing has to come back for it.
+  _runOutX() {
+    if (!this.tally) return this._cellX(this.exitCell);
+    return this.tally.mouthX - this.consist.consistWidth / 2;
   }
 
   // The machine thinking, for a board that wants the work shown as well as done.
@@ -1079,9 +1323,12 @@ export class SchematicScene extends Container {
   // be looked at and destroyed with the bubble. That is also why `AdditionWindow`
   // skips its exit: nothing in here is the output.
   _machinationsWindow(machine) {
-    if (machine.machineFunction?.operator !== '+') {
-      return new MachinationsWindow(this._stage, null, machine);
-    }
+    // `+` and `−` are one window parameterised on what its extruder makes and what
+    // that cancels — see AdditionWindow. `×` is not: stamping a copy means matching
+    // the input's own class, and a row has no constructor to match, so it still
+    // falls through to the base bubble's three dots.
+    const Window = MACHINATION_WINDOWS[machine.machineFunction?.operator];
+    if (!Window) return new MachinationsWindow(this._stage, null, machine);
 
     // The same face the cargo has. A bubble showing the run's value in a
     // different drawing of the unknown than the deck is carrying would read as a
@@ -1092,7 +1339,7 @@ export class SchematicScene extends Container {
     });
     row.setContents(this._contents);
 
-    return new AdditionWindow(this._stage, row, machine);
+    return new Window(this._stage, row, machine);
   }
 
   // **The fold — precedence made physical.**
@@ -1247,25 +1494,58 @@ const COLUMN = { did: 0, undo: 1, carried: 2 };
 
 const OPENING_ROW = 0;
 
-// `x`, `x+3`, `2x+6` — the row written the way it would be on paper. A row with
-// no crates left is a plain number.
+// Which operators have a bubble that can take a whole row. Anything absent gets
+// the base window's three dots — see `_machinationsWindow`.
+//
+// `÷` is here, but note what it costs if `machinations` is ever turned on with one on the
+// belt: `DivisionWindow` **holds open** for a case it cannot draw (a row with a crate in
+// it), and a bubble that never resolves stalls the run. Both live pages have machinations
+// off, so nothing reaches it today.
+const MACHINATION_WINDOWS = {
+  '+': AdditionWindow,
+  '−': SubtractionWindow,
+  '÷': DivisionWindow,
+};
+
+// `x`, `x+3`, `x-2`, `2x+6` — the row written the way it would be on paper. A row
+// with no crates left is a plain number.
+//
+// `units` is signed, so the sign is already in the number and the joining `+` has
+// to be left off when it is negative — `x-2`, never `x+-2`.
 function expressionOf({ crates, units }, label = 'x') {
   const unknowns = crates === 0 ? '' : crates === 1 ? label : `${crates}${label}`;
 
   if (!unknowns) return `${units}`;
-  return units === 0 ? unknowns : `${unknowns}+${units}`;
+  if (units === 0) return unknowns;
+  return units < 0 ? `${unknowns}${units}` : `${unknowns}+${units}`;
 }
 
-// Addition puts more ones on the belt whatever arrived; multiplication copies
-// the whole collection, unknowns and ones alike. Both are the collection model
-// stated directly — there is no coefficient anywhere, because two crates side by
-// side already are 2x.
+// Addition puts more ones on the belt whatever arrived and subtraction takes them
+// away; multiplication copies the whole collection, unknowns and ones alike. All
+// three are the collection model stated directly — there is no coefficient
+// anywhere, because two crates side by side already are 2x.
+//
+// **Subtraction is addition of the opposite, and `units` going negative is how it
+// says so.** `x − 2` is a crate and two carriers worth minus one, which `Consist`
+// draws from the same signed number. That is what lets the player place the two
+// machines of `x + 2 − 2` in either order: `−2` first gives −2 and then 0, `+2`
+// first gives 2 and then 0, and neither needs a case of its own here.
 function applyOperator({ crates, units }, operator, number) {
   switch (operator) {
     case '+':
       return { crates, units: units + number };
+    case '−':
+      return { crates, units: units - number };
     case '×':
       return { crates: crates * number, units: units * number };
+    // **Only exact division is drawable.** The quotient goes straight into the same
+    // integer counts everything else uses, so a `÷` that does not divide evenly leaves a
+    // fraction in `units` and `Consist` rounds it up when it lays the row out. The
+    // arithmetic below is still right — grading reads these numbers, not the drawing — but
+    // the row is a lie until a part-box can stand on the deck. See the rough edges, and
+    // `PartBox`, which is the drawing that would fix it.
+    case '÷':
+      return { crates: crates / number, units: units / number };
     default:
       return { crates, units };
   }

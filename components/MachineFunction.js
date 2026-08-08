@@ -10,6 +10,26 @@ export class MachineFunction extends Container {
   static COMPACT_FONT_SIZE = 16;
   static COMPACT_FROM_LENGTH = 3;
 
+  // **A held value is not always a whole number.** `÷½` is a real machine — see
+  // `DivisionWindow` — and a plate reading `÷0.5` says *decimal*, which is a different
+  // register from the fractions this board draws in parts of a box. Only the values
+  // Unicode has a single glyph for: a plate is a 19px field and cannot set a built-up
+  // fraction, so anything else falls back to the number as written.
+  static GLYPHS = { 0.5: '½', 0.25: '¼', 0.75: '¾' };
+
+  // **What undoes what.** Turning a machine over is how the board solves for an unknown:
+  // `3x = 15` is answered by taking the `×3` off the run, flipping it to `÷3`, and applying
+  // it to the *result* instead of to the input.
+  //
+  // **The number does not change.** The inverse of `×3` is `÷3`, not `÷⅓` — what is being
+  // undone is the operation, not the amount it was done by. That is also what makes the flip
+  // a single visible act rather than an arithmetic step the player has to trust.
+  static INVERSE = { '+': '−', '−': '+', '×': '÷', '÷': '×' };
+
+  static canFlip(operator) {
+    return Boolean(MachineFunction.INVERSE[operator]);
+  }
+
   constructor({ operator, number }) {
     super();
     this.operator = operator;
@@ -40,8 +60,20 @@ export class MachineFunction extends Container {
     this._relabel();
   }
 
+  // Turns the machine over into its inverse, keeping the number. Returns whether it could:
+  // an operator with no entry in `INVERSE` is left exactly as it was rather than silently
+  // becoming something else.
+  flip() {
+    const inverse = MachineFunction.INVERSE[this.operator];
+    if (!inverse) return false;
+
+    this.operator = inverse;
+    this._relabel();
+    return true;
+  }
+
   _relabel() {
-    const label = `${this.operator}${this.number}`;
+    const label = `${this.operator}${MachineFunction.GLYPHS[this.number] ?? this.number}`;
 
     this._text.text = label;
     this._text.style.fontSize =

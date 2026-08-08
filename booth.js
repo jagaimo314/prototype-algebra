@@ -60,12 +60,20 @@ app.stage.addChild(focusLayer);
 let request = REQUESTS[0];
 let index = 0;
 
-// **One station, so the question is which machine — not which order.** With two
-// or more the player is choosing an arrangement as well as an operator, and the
-// first lesson is only that `+3` and `×3` are different things. The run keeps
-// its full length either way: the belt has to reach the wall, so the surplus
-// cells stay as plain conveyor rather than coming off the end.
-const schematic = new SchematicScene(app.stage, { request, closable: true, tally: true, stations: 1 });
+// **How many cells are open is the request's to say, not the board's.** A lesson about
+// which machine wants one station; one about order wants two; the four-machine chain wants
+// four. Surplus cells stay as plain conveyor rather than coming off the end.
+//
+// **The tally is off, and that is what buys the fourth station.** The wall stands in the
+// sheet's right-hand column, which costs the run two cells — nine cells is four stations,
+// seven is three — so a four-machine request and the scale cannot both fit on this board.
+// `cells` is fixed when the scene is built and `TALLY.x` is a fixed place on the sheet, so
+// this is a decision for the whole page rather than per request: making it a request's to
+// say means `load` would have to rebuild the run, the segments, the stations and the
+// dropzones. What is lost is the discharge — a crate no longer opens at the wall into the
+// units its legend claims — and grading is unaffected, because it reads
+// `SchematicScene.contents` and never the scale.
+const schematic = new SchematicScene(app.stage, { request, closable: true, tally: false });
 focusLayer.addChild(schematic);
 
 // ------------------------------------------------------------- the transition
@@ -173,7 +181,10 @@ async function deliver() {
   if (busy) return;
   busy = true;
 
-  if (isSatisfied(request, schematic.contents)) {
+  // Graded on what the collection comes to, so the board has to say what an
+  // unknown is worth — it is the sheet's legend making that claim, and the same
+  // number the wall opens a crate into.
+  if (isSatisfied(request, schematic.contents, schematic.unknownWorth)) {
     await counter.accept();
 
     index = (index + 1) % REQUESTS.length;

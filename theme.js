@@ -56,6 +56,13 @@ export const SCHEMATIC = {
   carrier: 0x1a1a1a,
   carrierLabel: 0xf4f1e8,
 
+  // a carrier worth *minus* one. Deliberately **not** `incorrect`: a board full
+  // of negative units is not a board full of wrong answers, and the verdict wash
+  // has to keep meaning only that. This is a drawing red — an ink a draftsman
+  // would have in the drawer next to the black one, dark enough to read as line
+  // work on paper rather than as a highlight laid over it.
+  negative: 0xa8322a,
+
   // the card a machine sits on while it's still in the tray
   stock: 0xf4f1e8,
   stockEdge: 0xe0dbc9,
@@ -87,6 +94,12 @@ export const BLUEPRINT = {
 
   carrier: 0xdfeaf6,
   carrierLabel: 0x123a63,
+
+  // The same ink one stop the other way: on navy the negative has to be *lighter*
+  // than the stock to read at all, the way `line` is. Distinct from `incorrect`
+  // for the same reason it is in SCHEMATIC, and close to it for the same reason
+  // both are red — the two just aren't allowed to be the same key.
+  negative: 0xf2938a,
 
   stock: 0xe6dbc2,
   stockEdge: 0xc9b995,

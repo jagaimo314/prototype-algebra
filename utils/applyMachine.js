@@ -1,5 +1,7 @@
 import { AdditionWindow } from '../components/AdditionWindow.js';
+import { DivisionWindow } from '../components/DivisionWindow.js';
 import { MultiplicationWindow } from '../components/MultiplicationWindow.js';
+import { SubtractionWindow } from '../components/SubtractionWindow.js';
 
 // Returns a Promise resolving with the output UnitTiles the machine
 // produced, or null if the machine has no function set.
@@ -27,8 +29,17 @@ function runMachine(unitTile, machineTile, machineFunction, showMachinationWindo
   switch (machineFunction.operator) {
     case '+':
       return applyMachineAddition(unitTile, machineTile, { showMachinationWindow });
+    // U+2212 MINUS SIGN, not a hyphen — the same choice '×' makes over the letter
+    // x. It is what the operator plate has to draw, and the plate and this switch
+    // read the same string off the same MachineFunction.
+    case '−':
+      return applyMachineSubtraction(unitTile, machineTile, { showMachinationWindow });
     case '×':
       return applyMachineMultiplication(unitTile, machineTile, { showMachinationWindow });
+    // U+00F7 DIVISION SIGN, the same choice '×' and '−' make over the letter x and the
+    // hyphen. The plate and this switch read the same string off the same MachineFunction.
+    case '÷':
+      return applyMachineDivision(unitTile, machineTile, { showMachinationWindow });
     default:
       return Promise.resolve(null);
   }
@@ -58,6 +69,52 @@ export function applyMachineAddition(unitTile, machineTile, { showMachinationWin
   return additionWindow.showMachinations().then((units) => {
     stage.removeChild(additionWindow);
     additionWindow.destroy({ children: true });
+    return units;
+  });
+}
+
+// Shows a SubtractionWindow over the machine. Identical to the addition path in
+// every respect but the window class — which is itself identical to
+// AdditionWindow but for what its extruder makes — because `− n` is `+ (−n)` and
+// the sequence has nothing else to say differently. See SubtractionWindow.
+export function applyMachineSubtraction(unitTile, machineTile, { showMachinationWindow = true } = {}) {
+  const stage = machineTile.parent;
+
+  const subtractionWindow = new SubtractionWindow(stage, unitTile, machineTile);
+  const machineTopCenterX = machineTile.x + machineTile.unitSize / 2;
+  subtractionWindow.x = machineTopCenterX - SubtractionWindow.WIDTH / 2;
+  subtractionWindow.y = machineTile.y - SubtractionWindow.HEIGHT;
+  if (!showMachinationWindow) withoutBubble(subtractionWindow);
+  stage.addChild(subtractionWindow);
+
+  return subtractionWindow.showMachinations().then((units) => {
+    stage.removeChild(subtractionWindow);
+    subtractionWindow.destroy({ children: true });
+    return units;
+  });
+}
+
+// Shows a DivisionWindow over the machine: the row feeds a gate set to the divisor, and
+// every time the gate fills it triggers the extruder to make one whole box. Same shape as
+// the other three paths — the window owns the sequence and this only places it.
+//
+// **One caution the other operators do not have.** Handed a case it cannot draw — a row
+// with a crate in it — `DivisionWindow` returns a promise that never resolves and the
+// bubble stays up. That is deliberate (see the class), but it means this function can
+// legitimately never settle, and a caller awaiting it will wait forever rather than fail.
+export function applyMachineDivision(unitTile, machineTile, { showMachinationWindow = true } = {}) {
+  const stage = machineTile.parent;
+
+  const divisionWindow = new DivisionWindow(stage, unitTile, machineTile);
+  const machineTopCenterX = machineTile.x + machineTile.unitSize / 2;
+  divisionWindow.x = machineTopCenterX - DivisionWindow.WIDTH / 2;
+  divisionWindow.y = machineTile.y - DivisionWindow.HEIGHT;
+  if (!showMachinationWindow) withoutBubble(divisionWindow);
+  stage.addChild(divisionWindow);
+
+  return divisionWindow.showMachinations().then((units) => {
+    stage.removeChild(divisionWindow);
+    divisionWindow.destroy({ children: true });
     return units;
   });
 }

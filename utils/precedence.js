@@ -20,16 +20,39 @@
 //            multiplying it in place — `1 + 3 × 2` turns `+3` into `+6`
 //   consist  it binds the running collection, the way every machine used to
 //
-// **A `+` can only ever be the second kind.** It is the lowest precedence, so it
-// is never chosen while anything sits unspent to its left — by the time its turn
-// comes, everything upstream has already folded into the consist. Only a `×` can
-// reach back, and only over an unspent `+`.
+// **A `+` or a `−` can only ever be the second kind.** They are the lowest
+// precedence, so neither is chosen while anything sits unspent to its left — by
+// the time its turn comes, everything upstream has already folded into the
+// consist. Only a `×` or a `÷` can reach back, and only over an unspent `+` or `−`.
 //
 // One consequence worth relying on: whenever this returns `consist`, the chosen
 // machine is the leftmost unspent one. So **the consist never travels backwards**
 // — all the out-of-order motion is operands moving between machines, and the
 // cargo itself still walks the run left to right exactly once.
-const PRECEDENCE = { '×': 2, '+': 1 };
+//
+// **`−` ranks with `+`, and that is not a nicety.** An operator missing from this
+// table ranks 0, below everything — so a `−` would be chosen *last*, after the
+// `+` to its right had already run. That breaks the invariant above rather than
+// merely reordering things: `x − 2 + 2` would pick the `+` first, which is not the
+// leftmost unspent machine, and the consist would have to travel to the second
+// station and then back to the first. Equal rank plus leftmost-on-a-tie is what
+// makes `+` and `−` left-associative, which is what they are.
+// **`÷` ranks with `×`, and that is arithmetic rather than a choice.** `1 + 4 ÷ 2` is 3, so
+// the `÷` has to bind before the `+` — putting it at the low rank would make it 2.5. It is
+// also the only rank that keeps the invariant above: at 0, or at 1, a `÷` would be chosen
+// while something to its left was still unspent and the consist would have to travel
+// backwards to reach it.
+const PRECEDENCE = { '×': 2, '÷': 2, '+': 1, '−': 1 };
+
+// Which operators may reach back, and which they may reach back over. Both sets are
+// closed under the same argument: leaving a member out would not merely skip a fold, it
+// would return `consist` for a machine that is not the leftmost unspent one and break the
+// invariant above.
+//
+// A `×` folding into a `−` multiplies what it is holding exactly as it does for a `+`, so
+// `1 − 3 × 2` turns `−3` into `−6` and then subtracts, which is −5.
+const BINDS = new Set(['×', '÷']);
+const FOLDABLE = new Set(['+', '−']);
 
 function rank(operator) {
   return PRECEDENCE[operator] ?? 0;
@@ -54,7 +77,7 @@ export function nextOperation(chain) {
   const machine = live[chosen];
   const upstream = chosen > 0 ? live[chosen - 1] : null;
 
-  if (machine.operator === '×' && upstream && upstream.operator === '+') {
+  if (BINDS.has(machine.operator) && upstream && FOLDABLE.has(upstream.operator)) {
     return { kind: 'fold', source: machine, target: upstream };
   }
 
@@ -63,6 +86,17 @@ export function nextOperation(chain) {
 
 // What a fold leaves the target holding. Separate from nextOperation so the
 // ordering rule and the arithmetic can be read apart.
+//
+// **The source's own operator decides.** A `×` multiplies what the target is holding and a
+// `÷` divides it: `1 + 4 ÷ 2` turns `+4` into `+2` and comes to 3, which is what that
+// expression means. Multiplying in both cases — which is what this did while `×` was the
+// only binder — would have made it 9.
+//
+// A `÷` can leave the target holding a **fraction**: `1 + 1 ÷ 2` turns `+1` into `+½`. The
+// plate can say that (`MachineFunction.GLYPHS`) and `Operand` cannot draw it, which is the
+// same gap a fractional divisor already has — see the rough edges.
 export function foldedNumber(target, source) {
-  return target.number * source.number;
+  return source.operator === '÷'
+    ? target.number / source.number
+    : target.number * source.number;
 }

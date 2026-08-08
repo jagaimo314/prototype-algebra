@@ -4,6 +4,26 @@ import { applyMachine } from './applyMachine.js';
 const ADJACENCY_WAIT_MS = 300;
 const ENTER_DURATION_MS = 2000;
 
+// **DEPRECATED — from an earlier iteration of the game.** It answers a question
+// the board stopped asking: *has the player parked a loose carrier against a
+// machine?* Nothing works that way any more. A machine is dropped into a cell of a
+// run, the cargo is a `Consist` rather than a tile, and `SchematicScene` walks it
+// in itself (`_slideConsistTo` / `_feedInto`) with a mask, a stop line and a
+// precedence order none of which exist here.
+//
+// Two things it cannot do, and both are load-bearing now:
+//
+//   - **It only handles a single `Tile`.** It reads `unitSize` and reparents into
+//     `contentLayer`; a `Consist` has no `unitSize` and stands on its deck at the
+//     row's centre rather than hanging from a top-left corner.
+//   - **It tests flush contact with `===`.** That is the rounding trap (see
+//     CLAUDE.md) and it only ever held because the caller placed the tile itself.
+//
+// `test/animation-test.js` is the only remaining caller. `test/negative-unit.js`
+// drives its own carriers in for exactly these reasons — see the note there. Don't
+// reach for this in anything new; if a harness needs a carrier walked into a
+// machine, write the three lines locally where the shape of the cargo is known.
+//
 // Checks a UnitTile against every MachineTile in `machineTiles`. If the
 // UnitTile sits directly against the left edge of a MachineTile, waits,
 // animates the UnitTile through the MachineTile's doorway, then calls

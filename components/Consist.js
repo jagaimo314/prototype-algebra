@@ -1,5 +1,6 @@
 import { Container } from 'pixi.js';
 import { Crate } from './Crate.js';
+import { NegativeUnitTile } from './NegativeUnitTile.js';
 import { UnitTile } from './UnitTile.js';
 import { VariableTile } from './VariableTile.js';
 import { tween } from '../utils/animate.js';
@@ -39,10 +40,23 @@ export class Consist extends Container {
     // written: the unknowns, then the ones.
     this._crates = [];
     this._units = [];
+
+    // **Which kind of one this row is currently carrying.** `units` is signed, so a
+    // row is either ones or minus-ones and never both — see `setContents`.
+    this._unitClass = UnitTile;
   }
 
   get members() {
     return [...this._crates, ...this._units];
+  }
+
+  // The **leading** member — the rightmost, the one at the head of a row
+  // travelling right, and the next one `detachLeading` will hand over. Exposed
+  // so a caller can see *what kind* of thing is at the head before it commits to
+  // taking it: the discharge weighs a unit and opens a crate, and those are
+  // different moves.
+  get leading() {
+    return this._units.at(-1) ?? this._crates.at(-1) ?? null;
   }
 
   // Not `width`: that is Pixi's own bounds-derived accessor, and assigning to it
@@ -54,6 +68,14 @@ export class Consist extends Container {
   // Reconciles the row to the counts asked for, then lays it out. Members that
   // survive slide to their new places; new ones fade in where they belong.
   //
+  // **`units` is signed.** A negative count is that many carriers worth *minus*
+  // one, drawn as `NegativeUnitTile`s — which is what lets a run hold `x − 2` on the
+  // deck between two machines. It is one signed number rather than a second count
+  // because the arithmetic is already just addition: `valueOf` needs no case for it,
+  // `applyOperator` subtracts by adding a negative, and a row is never mixed. The
+  // machines cancel on contact (see `AdditionWindow`), so `[x, 1, −1]` is a state
+  // the run passes through inside a machine and never a state it stands in.
+  //
   // `fade: false` turns that fade-in off. A row arriving on open deck should fade
   // up, but a row that is about to be pushed out of a machine's outlet is
   // revealed by *where it is* — it stands finished inside the pipe and comes out
@@ -62,10 +84,21 @@ export class Consist extends Container {
   setContents({ crates = 0, units = 0 } = {}, { animate = false, fade = true } = {}) {
     const arrivals = [];
 
+    // A sign change is a different *kind* of box, not a different count of one, so
+    // the ones already standing cannot be reconciled in place — they are the wrong
+    // class and would be kept by the length checks below.
+    const wanted = Math.abs(units);
+    const Carrier = units < 0 ? NegativeUnitTile : UnitTile;
+
+    if (Carrier !== this._unitClass) {
+      while (this._units.length) this._discard(this._units.pop());
+      this._unitClass = Carrier;
+    }
+
     while (this._crates.length < crates) arrivals.push(this._push(this._crates, this._makeCrate()));
     while (this._crates.length > crates) this._discard(this._crates.pop());
-    while (this._units.length < units) arrivals.push(this._push(this._units, this._makeUnit()));
-    while (this._units.length > units) this._discard(this._units.pop());
+    while (this._units.length < wanted) arrivals.push(this._push(this._units, this._makeUnit()));
+    while (this._units.length > wanted) this._discard(this._units.pop());
 
     return this._layOut({ animate, arrivals, fade });
   }
@@ -84,8 +117,10 @@ export class Consist extends Container {
   // one member at a time, and re-centring what is left after each one would drag
   // the whole row backwards through the mouth it is being fed into.
   detachLeading(into) {
-    const member = this._units.length ? this._units.pop() : this._crates.pop();
+    const member = this.leading;
     if (!member) return null;
+
+    (this._units.length ? this._units : this._crates).pop();
 
     const world = member.getGlobalPosition();
     into.addChild(member);
@@ -110,7 +145,7 @@ export class Consist extends Container {
   }
 
   _makeUnit() {
-    const unit = new UnitTile(this._stage);
+    const unit = new this._unitClass(this._stage);
     // Nothing on the belt is draggable — the only thing the player places is a
     // machine.
     unit.eventMode = 'none';

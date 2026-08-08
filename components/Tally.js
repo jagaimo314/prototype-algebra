@@ -1,6 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { Crate } from './Crate.js';
 import { UnitTile } from './UnitTile.js';
+import { Wall } from './Wall.js';
 import { tween } from '../utils/animate.js';
 import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
@@ -51,12 +52,30 @@ export class Tally extends Container {
   static HAIRLINE_WIDTH = 0.9;
   static HATCH_STEP = 10;
 
+  // **The pipe is a glyph before it is an aperture, so it is drawn as one.** At
+  // the outline weight the two strokes read as the edges of an opening — a mouth
+  // cut in the rule — and the whole point of them is that they read as an `=`.
+  // Bars carry that; hairlines do not. This is deliberately heavier than
+  // everything around it, including the rule it is cut into.
+  //
+  // It is thick enough to **overlap what passes through**, and that is accepted:
+  // a box crossing is `BOX` tall against strokes centred `BOX` apart, so it runs
+  // under half a stroke at each edge. The alternative is opening the aperture to
+  // clear the ink, which would put the two bars further apart than an `=` sets
+  // them and lose the reading this exists for.
+  static PIPE_WIDTH = Wall.PIPE_WIDTH;
+
   // **The division reads at the run's weight, not the sheet's.** It started at
   // `Sheet.RULE_WIDTH`, on the argument that this divides the paper rather than
   // being drawn on it — but a hairline at the sheet's frame alpha is not enough
-  // line to hold the two halves of an equation apart, and the pipe through it is
-  // drawn at 2.2. Matching the pipe makes the rule and its aperture one object.
-  static RULE_WIDTH = Tally.OUTLINE_WIDTH;
+  // line to hold the two halves of an equation apart.
+  //
+  // It is **lighter than the pipe on purpose.** The two once matched, so that
+  // the rule and its aperture read as one object; the pipe is now the heavier of
+  // the two precisely so it does *not* — an `=` set at the same weight as the
+  // line it interrupts reads as part of that line rather than as a glyph lying
+  // in it.
+  static RULE_WIDTH = Wall.RULE_WIDTH;
 
   static SLIDE_MS = 200;
   static DROP_MS = 220;
@@ -121,10 +140,27 @@ export class Tally extends Container {
     this.count = 0;
     this._dropped = 0;
 
-    this._drawRule();
-    this._drawPipe();
+    // The mechanism and the scale first — `_buildPan` masks the post, so it has
+    // to come after the post exists.
     this._drawMechanism();
     this._buildPan();
+
+    // **Then the wall, over the top of both.** It is the frontmost thing in the
+    // component, on the scale's side of the rule as much as on the run's: a box
+    // sliding out of the bore onto the plate passes *behind* the pipe's strokes
+    // and is read against them, exactly as it was on the way in. Drawn first, as
+    // it used to be, the pan stood in front of the aperture — so a box arriving
+    // crossed over the very thing it was supposed to be coming out of, and the
+    // heaviest line on the sheet was the one thing the cargo could hide.
+    //
+    // It genuinely overlaps the pile: the pipe reaches `reach` past the rule and
+    // the leftmost slot of a course begins inside that, so the last box of each
+    // course wears the two strokes across its top and bottom edges until the
+    // plate drops it clear. That is the same accepted overlap the aperture makes
+    // with anything passing through it — see PIPE_WIDTH.
+    this.wall = new Wall({ rise, depth, reach });
+    this.addChild(this.wall);
+
     this._drawReadout();
   }
 
@@ -135,6 +171,22 @@ export class Tally extends Container {
     return this.x;
   }
 
+  // **Where the pipe's mouth begins**, in the parent's space — the near end of
+  // the two strokes, `reach` back from the rule.
+  //
+  // This is where a box stands before it enters: its **leading edge on the
+  // mouth**, wholly outside the pipe, which is the same relationship a row has
+  // with a machine's inlet before it is fed. Stopping a box any closer puts it
+  // partly inside the drawing of the pipe while it is still notionally waiting
+  // to go in — at `BOX` back its own centre lands almost exactly on the mouth,
+  // so half of it is lying in the aperture.
+  //
+  // It is read off `reach` rather than picked, so it follows the pipe if the
+  // drawing changes: the mouth is wherever the strokes start, by definition.
+  get mouthX() {
+    return this.x - this.reach;
+  }
+
   get full() {
     return this.count >= this.capacity;
   }
@@ -142,39 +194,6 @@ export class Tally extends Container {
   // ------------------------------------------------------------------ drawing
 
   // The zone division. It runs the full height of the drawing area and is
-  // **broken at the bore** — a continuous line with two ticks across it is not an
-  // equals sign, and the break is what makes the reading.
-  //
-  // Drawn at the run's weight and at full strength — see RULE_WIDTH.
-  _drawRule() {
-    const rule = new Graphics()
-      .moveTo(0, -this.rise)
-      .lineTo(0, -Tally.BOX)
-      .moveTo(0, 0)
-      .lineTo(0, this.depth)
-      .stroke({ width: Tally.RULE_WIDTH, color: theme.line });
-
-    this.addChild(rule);
-  }
-
-  // Two strokes, and **nothing else in the aperture** — no flange, no stub, no
-  // barrel. A machine's mouth has all three, and all three are exactly what
-  // would stop this reading as a glyph.
-  //
-  // Neither stroke is placed by eye. The lower one is the run's own deck datum
-  // carried through the wall; the upper one is one box above it, which is the
-  // same aperture `MachineDrawing.PORT_HEIGHT` cuts, from the same constant.
-  _drawPipe() {
-    const pipe = new Graphics()
-      .moveTo(-this.reach, -Tally.BOX)
-      .lineTo(this.reach, -Tally.BOX)
-      .moveTo(-this.reach, 0)
-      .lineTo(this.reach, 0)
-      .stroke({ width: Tally.OUTLINE_WIDTH, color: theme.line });
-
-    this.addChild(pipe);
-  }
-
   // The post and its foot.
   //
   // Anything rigid under the plate runs off the bottom of the sheet — there is
@@ -339,12 +358,70 @@ export class Tally extends Container {
     return course;
   }
 
+  // **A course fills right to left**, so the far slot is taken first and every
+  // box after it stops one box short of the one already standing.
+  //
+  // That is not a preference, it is the only order that does not draw one box
+  // through another. Everything that reaches the scale arrives through the bore,
+  // and the bore is to the **left** of the pan — so a box always travels
+  // rightward to its place. Filling left to right would put the first box in the
+  // near slot and then send every box after it straight over the top of it to
+  // reach a slot further out. Taking the far slot first means each arrival stops
+  // short of the last, and the pile closes up towards the bore.
+  //
+  // It is the same rule `convertVariable`'s extract follows when it sends the
+  // first unit out furthest, and for the same reason.
+  //
   // A Crate is drawn up from its base and a Tile hangs from its top-left, so the
   // two land on the same slot from different corners — the same split
   // `Consist._layOut` makes, for the same reason.
   _slotX(box, slot) {
-    const left = this.deckX + slot * Tally.BOX;
+    const left = this.deckX + (Tally.PER_COURSE - 1 - slot) * Tally.BOX;
     return box instanceof Crate ? left + Tally.BOX / 2 : left;
+  }
+
+  // **The scale as it would be after a run, without the run.** Stands `boxes` in the slots
+  // they would have landed in and drops the plate as many courses as that fills, with nothing
+  // animated — for a board that opens on a *finished* factory rather than on an empty one.
+  // See `test/inverse.html`, where `3x = 15` has to be standing there before the player is
+  // asked what `x` was.
+  //
+  // Every rule `admit` follows still holds: courses of five, right to left, the plate
+  // dropping one box each time a course closes. What is skipped is only the travel.
+  preload(boxes) {
+    for (const box of boxes) {
+      if (this.full) {
+        throw new Error(`The scale holds ${this.capacity} and is full`);
+      }
+
+      const slot = this.count % Tally.PER_COURSE;
+
+      this._pan.addChild(box);
+
+      // **Height is a function of how far the plate had already dropped when this box
+      // arrived**, and getting that wrong stacks every course in the same place.
+      //
+      // `admit` never sets y at all: a box keeps the world position it had on the deck, and
+      // the plate then carries it down when its course closes. So a box admitted while the
+      // plate had dropped `d` times ends up `d` boxes *higher* in the pan's own space, which
+      // is what leaves the fill line unmoved at the deck while the pile grows under it.
+      //
+      // A Crate stands on its base and a Tile hangs from its top-left, so each meets that
+      // line from its own origin — the same reconciliation `_slotX` makes across x.
+      const lift = this._dropped * Tally.BOX;
+      const rest = box instanceof Crate ? 0 : -UnitTile.SIZE;
+      box.position.set(this._slotX(box, slot), rest - lift);
+
+      this._boxes.push(box);
+      this.count++;
+
+      if (this.count % Tally.PER_COURSE === 0 && this._dropped < this.drops) {
+        this._dropped++;
+      }
+    }
+
+    this._pan.y = this._dropped * Tally.BOX;
+    this._updateReadout();
   }
 
   clear() {

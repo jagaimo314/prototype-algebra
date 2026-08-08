@@ -100,7 +100,9 @@ export class MachinationsWindow extends Container {
     }
     this.tileOnBelt = cargo;
 
-    this.magazine = this.machineFunction ? this._buildMagazine() : null;
+    // Same rule as `MachineTile.addMachineFunction`: a gauge counts firings, and a held
+    // value that is not a count has none to show. A `÷½` bubble carries no magazine.
+    this.magazine = Number.isInteger(this.machineFunction?.number) ? this._buildMagazine() : null;
   }
 
   // ------------------------------------------------------------------- cargo

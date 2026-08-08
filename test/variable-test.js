@@ -1,7 +1,7 @@
 import { Application } from 'pixi.js';
 import { VariableLegend } from '../components/VariableLegend.js';
 import { VariableTile } from '../components/VariableTile.js';
-import { convertVariable } from '../utils/convertVariable.js';
+import { convertVariable, CONVERT_MODE } from '../utils/convertVariable.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
@@ -19,6 +19,11 @@ import { theme } from '../theme.js';
 // carriers rather than one is the case that matters: the legend is spent on the
 // first and the second converts off the claim already made, which is the shape
 // the game needs and the shape a single tile could never show.
+//
+// The two carriers now also open **different ways** — the left bursts, the right
+// extracts — so the page is the bench for choosing between them as well. Same
+// legend, same claim, same crate: one line apart, the only difference is the
+// motion, which is the only way to tell which one says the right thing.
 //
 // Nothing scales the stage here. A carrier is 32px on the real board and it is
 // 32px here, so anything that reads at this size reads in the game.
@@ -57,6 +62,11 @@ const SPAN = 400;
 const LEGEND_MARGIN = 40;
 const BETWEEN_MS = 900;
 
+// One of each, in the order they are converted. The burst goes *up* and the
+// extract goes *right*, so the two rows never land on each other and the span
+// only has to clear the extracted row's reach to the right of the second crate.
+const MODES = [CONVERT_MODE.BURST, CONVERT_MODE.EXTRACT];
+
 const variables = [new VariableTile(app.stage), new VariableTile(app.stage)];
 for (const variable of variables) app.stage.addChild(variable);
 
@@ -88,15 +98,15 @@ app.renderer.on('resize', placeLegend);
 
 // ---------------------------------------------------------------- the sequence
 
-let burstUnits = [];
+let producedUnits = [];
 let running = false;
 
 // Replay from a clean board: the legend is cheap to rebuild, so it is thrown
 // away and made again rather than unwound step by step — the same reason
 // animation-test destroys a whole rig to reset it.
 function reset() {
-  for (const unit of burstUnits) unit.destroy();
-  burstUnits = [];
+  for (const unit of producedUnits) unit.destroy();
+  producedUnits = [];
 
   legend.destroy({ children: true });
   legend = new VariableLegend(app.stage);
@@ -119,8 +129,9 @@ async function play() {
   // The first conversion spends the legend. The second is handed the same
   // legend and skips its half on its own, because `hasCompacted` is already
   // true — the caller does not have to know which conversion it is running.
-  for (const variable of variables) {
-    burstUnits.push(...(await convertVariable(variable, legend)));
+  // The mode is the only thing that differs between the two.
+  for (const [i, variable] of variables.entries()) {
+    producedUnits.push(...(await convertVariable(variable, legend, { mode: MODES[i] })));
     await wait(BETWEEN_MS);
   }
 
@@ -162,7 +173,8 @@ globalThis.__PROBE__ = {
   app,
   variables,
   get legend() { return legend; },
-  get burstUnits() { return burstUnits; },
+  get producedUnits() { return producedUnits; },
+  MODES,
   play,
   reset,
 };

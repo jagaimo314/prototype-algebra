@@ -1,16 +1,31 @@
 import { Container, Graphics } from 'pixi.js';
+import { Crate } from './Crate.js';
 import { MachinationsWindow } from './MachinationsWindow.js';
+import { NegativeUnitTile } from './NegativeUnitTile.js';
 import { UnitTile } from './UnitTile.js';
 import { tween } from '../utils/animate.js';
 
-// A MachinationsWindow that visualizes a "+" MachineFunction: units queue
-// up on the conveyorBelt, fed one at a time by the extruder, then all exit
-// together onto the machine's output row.
+// A MachinationsWindow that visualizes a `+` MachineFunction — and, through two
+// statics, a `−` as well. Boxes queue up on the conveyorBelt, fed one at a time by
+// the extruder, then all exit together onto the machine's output row.
 //
 // The row that leaves *is* the value (see "How value is represented" in
-// CLAUDE.md), so extruding plain UnitTiles is correct for every input type —
-// "+3" means three more units on the belt whatever arrived. A variable input
+// CLAUDE.md), so extruding plain carriers is correct for every input type —
+// "+3" means three more boxes on the belt whatever arrived. A variable input
 // leaves as [x, 1, 1, 1], which is exactly x + 3.
+//
+// **Two statics are the whole of the difference between `+` and `−`**: `EXTRUDES`
+// is what the machine makes, `CANCELS` is what that annihilates on contact. See
+// `SubtractionWindow`, which is those two lines and nothing else. Everything below
+// reads them through `this.constructor` and never names a class.
+//
+// **Annihilation is symmetric, which is why it lives here and not in the
+// subclass.** A `+` landing ones on a belt that holds minus-ones has exactly as
+// much to cancel as a `−` landing minus-ones on a belt of ones; `x − 2 + 2` and
+// `x + 2 − 2` are the same run in a different order and neither may draw four
+// boxes where the answer is a crate. A row with nothing of the opposite sign in it
+// — every case before subtraction existed — finds nothing to cancel and plays the
+// sequence exactly as it always did.
 //
 // **KNOWN: this sequence does not read correctly on a drawn conveyor.** The
 // bubble's belt used to be a plain bar; it is now the board's own
@@ -26,6 +41,18 @@ import { tween } from '../utils/animate.js';
 // find a way to show "the deck is working, and this stays put" that a reader can
 // take in. Undecided; see the rough edges in CLAUDE.md.
 export class AdditionWindow extends MachinationsWindow {
+  // **The class the extruder stamps out.** Whatever it is has to be a `Tile` with
+  // a `SIZE`, because the drop point and the shift step are both measured off it.
+  static EXTRUDES = UnitTile;
+
+  // **The class a box out of the extruder annihilates.** Its opposite: one of each
+  // is worth nothing, so the pair goes rather than standing on the belt.
+  static CANCELS = NegativeUnitTile;
+
+  static CANCEL_APPROACH_MS = 300;
+  static CANCEL_HOLD_MS = 220;
+  static CANCEL_FADE_MS = 300;
+
   static EXTRUDER_PIPE_WIDTH = 32;
   static EXTRUDER_PIPE_HEIGHT = 12;
   static EXTRUDER_BASE_WIDTH = 40;
@@ -95,10 +122,33 @@ export class AdditionWindow extends MachinationsWindow {
     };
   }
 
-  // Overrides MachinationsWindow's dot animation with the full addition sequence.
+  // Whether a member of the row is the opposite of what this machine makes — the
+  // only thing a box out of the extruder can annihilate.
+  //
+  // **Tested on the constructor itself, not with `instanceof`.**
+  // `NegativeUnitTile extends UnitTile`, so `instanceof` is only unambiguous in one
+  // direction: it correctly rejects a positive as a `NegativeUnitTile`, but it
+  // accepts a *negative* as a `UnitTile` — which would have a `−` annihilate a
+  // minus-one against a fresh minus-one, losing two boxes that should have made −2.
+  // Exact class identity is true in both directions, which is what a symmetric rule
+  // needs.
+  static isCancellable(member) {
+    return member?.constructor === this.CANCELS;
+  }
+
+  // Overrides MachinationsWindow's dot animation with the full sequence:
+  // annihilate what can be annihilated, extrude whatever charges that left, close
+  // the row up and leave.
   async showMachinations() {
     const belt = this._beltLayout();
-    const dropX = belt.centerX - UnitTile.SIZE / 2;
+    const Carrier = this.constructor.EXTRUDES;
+    const dropX = belt.centerX - Carrier.SIZE / 2;
+
+    // **Whether this window owns what it produces, captured before anything is
+    // cancelled.** It cannot be asked at the end: cancelling the arriving carrier
+    // away sets `tileOnBelt` to null, which would make a single-carrier run look
+    // like a row and quietly stop emitting.
+    const owned = !this.carriesRow;
 
     // 1) what arrived starts already resting on the left side of the belt — no
     // entrance animation — and stays completely still while every other unit is
@@ -117,13 +167,215 @@ export class AdditionWindow extends MachinationsWindow {
     );
     this._standOn(this.tileOnBelt, left);
 
-    const dropped = [];
+    // 2) **annihilate, while there is something to annihilate and a charge to do
+    // it with.** `min(opposites, charges)` is never computed up front: the row is
+    // asked again each pass, so the two ends cannot drift, and whichever runs out
+    // first decides which tail plays. A row holding nothing of the opposite sign
+    // skips this entirely, which is every case that existed before `−` did.
+    let charges = this.machineFunction.number;
+    let cancelled = 0;
 
-    for (let i = 0; i < this.machineFunction.number; i++) {
-      // 2) a newly created unit — always the carrier colour, matching the
-      // "= 1" legend swatch regardless of the input tile's own color — falls
-      // straight down from the extruder onto the belt...
-      const unit = new UnitTile(this._stage);
+    while (charges > 0 && this._nextCancellable()) {
+      await this._cancelOne(dropX);
+      charges -= 1;
+      cancelled += 1;
+    }
+
+    // 3-6) whatever the cancelling did not spend comes out of the extruder the
+    // ordinary way. `[1,1] − 3` arrives here with one charge left and nothing on
+    // the belt to spend it against, which is why the answer is a single minus-one.
+    const dropped = [];
+    await this._extrude(charges, dropX, dropped);
+
+    // 7) only once every box has been generated does what arrived finally move —
+    // to the left side of the most recently dropped box (now the leftmost of the
+    // group, right next to the drop point). A row is measured by its own width, so
+    // `x + 3` closes up the same way `5 + 3` does.
+    const cargo = this._survivingCargo();
+    if (cargo) await this._closeUp(cargo, dropped, cancelled);
+
+    const units = cargo ? [cargo, ...dropped] : [...dropped];
+
+    // 8) slide everything right, clear of the bubble's visible area (the belt
+    // mask clips them from view once they pass its right edge) —
+    // last-in-first-out, so the most recently generated unit leads and what
+    // arrived leaves last.
+    await this._clearBubble(units);
+
+    // 9) hide the bubble now that the row is safely out of sight behind it.
+    this.visible = false;
+
+    // 10) **who emits the output.** Handed a single carrier, this window is the
+    // thing that puts the finished row on the board, so it rides out through the
+    // machine's outlet. Handed a `Consist`, it is not: the run's own cargo never
+    // left the machine, the scene applies the operator and rebuilds the row at
+    // the outlet itself, and what is standing on this belt is a drawing of the
+    // input that has now been read. It goes with the bubble.
+    if (owned) await this._emergeFromMachine(units);
+
+    // 11) wait, then the caller closes the window.
+    await new Promise((resolve) => setTimeout(resolve, AdditionWindow.CLOSE_WAIT_MS));
+
+    return units;
+  }
+
+  // ------------------------------------------------------------- annihilation
+
+  // The next box that can be cancelled, or null.
+  //
+  // Asked of the row **each pass** rather than counted once, and asked through
+  // `leading` so that it can only ever be the member `detachLeading` will actually
+  // hand over. A `Consist` is laid out crates first and units after, so its head is
+  // the rightmost box — which is both the one the player would reach for and the
+  // one that can leave without anything having to move.
+  //
+  // A crate at the head returns null and stops the loop, which is how crates come
+  // through untouched: an unknown cannot cancel against a one of either sign, and
+  // `x − 3` is a perfectly good unsimplified row.
+  _nextCancellable() {
+    const cargo = this.tileOnBelt;
+    if (!cargo) return null;
+
+    const head = MachinationsWindow.isRow(cargo) ? cargo.leading : cargo;
+    return this.constructor.isCancellable(head) ? head : null;
+  }
+
+  // Takes the box off the cargo and leaves it standing exactly where it was. A row
+  // hands its head over with the usual toGlobal/toLocal round-trip; a single
+  // carrier **is** the cargo, so taking it empties the belt — and `tileOnBelt`
+  // going null is why `showMachinations` captures ownership up front.
+  _takeCancellable() {
+    const cargo = this.tileOnBelt;
+
+    if (MachinationsWindow.isRow(cargo)) return cargo.detachLeading(this.beltLayer);
+
+    // Already in the belt layer — the constructor put it there.
+    this.tileOnBelt = null;
+    return cargo;
+  }
+
+  // One annihilation: bring the box under the extruder, drop its opposite straight
+  // onto it, hold on the pair, and let both go.
+  //
+  // **The hold is the whole point.** Fading them the instant the opposite lands
+  // reads as the extruder deleting a box. A beat with two boxes standing in exactly
+  // the same place is what says they are equal and opposite, so the fade that
+  // follows is the *sum* of them rather than the loss of one.
+  //
+  // The box on the belt travels to the drop point rather than the new one
+  // travelling to it, because the drop point is where the extruder is: a box has to
+  // be under the machine's mouth to be met by what comes out of it, and one that
+  // flew sideways to find its partner would be a box the machine threw rather than
+  // one it made.
+  async _cancelOne(dropX) {
+    const Carrier = this.constructor.EXTRUDES;
+    const standing = this._takeCancellable();
+
+    await tween(
+      standing,
+      { x: dropX, y: this._restY(standing) },
+      AdditionWindow.CANCEL_APPROACH_MS,
+    );
+
+    const opposite = new Carrier(this._stage);
+    opposite.eventMode = 'none';
+    opposite.x = dropX;
+    opposite.y = this._extruderTopY;
+    this.beltLayer.addChild(opposite);
+    await tween(opposite, { y: this._restY(opposite) }, AdditionWindow.FALL_DURATION_MS);
+
+    // A box that cancels is still a box the machine made, so it costs a charge
+    // exactly like one that survives. This is what makes `[1,1] − 3` spend all
+    // three.
+    this.spendCharge();
+
+    await new Promise((resolve) => setTimeout(resolve, AdditionWindow.CANCEL_HOLD_MS));
+
+    await Promise.all([
+      tween(standing, { alpha: 0 }, AdditionWindow.CANCEL_FADE_MS),
+      tween(opposite, { alpha: 0 }, AdditionWindow.CANCEL_FADE_MS),
+    ]);
+
+    for (const box of [standing, opposite]) {
+      box.removeFromParent();
+      box.destroy({ children: true });
+    }
+  }
+
+  // ------------------------------------------------------------- what is left
+
+  // The cargo, or null if there is nothing left of it.
+  //
+  // A row that gave up every member is still a `Consist` standing on the belt, but
+  // it is no longer a term of anything and must not be in the exit list — it is
+  // zero boxes wide, and `_clearBubble` would measure its left edge and shift the
+  // whole exit by it.
+  _survivingCargo() {
+    const cargo = this.tileOnBelt;
+    if (!cargo) return null;
+    if (MachinationsWindow.isRow(cargo) && !cargo.members.length) return null;
+    return cargo;
+  }
+
+  // What survived closes up against the leftmost box that was made, so `x − 1`
+  // reads as one row rather than as a crate, a gap, and then a box.
+  //
+  // **A row that gave members up has to be laid out again first.**
+  // `Consist.detachLeading` deliberately leaves the survivors standing where they
+  // were — the board feeds a row through a pipe one member at a time and
+  // re-centring after each would drag the whole row backwards — so its
+  // `consistWidth` has shrunk while its members have not moved, and every
+  // measurement below would be off by the difference.
+  async _closeUp(cargo, dropped, cancelled) {
+    if (cancelled && MachinationsWindow.isRow(cargo)) await this._reflowRow(cargo);
+    if (!dropped.length) return;
+
+    // The last box dropped is the leftmost: every drop lands at the drop point and
+    // then shoves the group right.
+    const leftmost = dropped[dropped.length - 1];
+    const left = leftmost.x - MachinationsWindow.widthOf(cargo);
+
+    await tween(
+      cargo,
+      { x: MachinationsWindow.xForLeft(cargo, left) },
+      AdditionWindow.SHIFT_DURATION_MS,
+    );
+  }
+
+  // Re-centres a row on its own origin after members have left it. Asking for the
+  // counts it already has adds and removes nothing, so all this does is run the
+  // layout again — animated, because a row closing up is something that happened
+  // and not a correction to hide.
+  //
+  // The sign is read off what is actually standing there rather than assumed:
+  // `setContents` takes a **signed** `units`, and a row of minus-ones asked for as
+  // a positive count would be rebuilt in the wrong class.
+  _reflowRow(cargo) {
+    const crates = cargo.members.filter((member) => member instanceof Crate).length;
+    const boxes = cargo.members.length - crates;
+    const negative = cargo.members.some((member) => member instanceof NegativeUnitTile);
+
+    return cargo.setContents({ crates, units: negative ? -boxes : boxes }, { animate: true });
+  }
+
+  // Steps 2 to 5, pulled out of the sequence because **subtraction runs the same
+  // loop for whatever charges its cancellations did not spend** — a box that
+  // survives a `−` is extruded exactly the way a box out of a `+` is, and there is
+  // no reason for two implementations of one drop.
+  //
+  // Appends to `dropped` in place rather than returning a fresh list, so a caller
+  // that already has boxes on the belt keeps one row in one order: **first
+  // dropped ends up rightmost**, because every drop lands at the drop point and
+  // then shoves the whole group right.
+  async _extrude(count, dropX, dropped) {
+    const Carrier = this.constructor.EXTRUDES;
+
+    for (let i = 0; i < count; i++) {
+      // 2) a newly created unit — always its own class's default colour, never
+      // the input tile's, because what the extruder makes is a property of the
+      // *machine* and not of whatever happened to arrive — falls straight down
+      // from the extruder onto the belt...
+      const unit = new Carrier(this._stage);
       unit.eventMode = 'none';
       unit.x = dropX;
       unit.y = this._extruderTopY;
@@ -138,52 +390,27 @@ export class AdditionWindow extends MachinationsWindow {
 
       // 4) ...then everything dropped so far (this one included) animates
       // right by one unit width, clearing the drop point for the next fall.
-      await Promise.all(dropped.map((u) => tween(u, { x: u.x + UnitTile.SIZE }, AdditionWindow.SHIFT_DURATION_MS)));
-      // 5) loop continues until `dropped.length === machineFunction.number`,
-      // by which point the gauge is empty.
+      await Promise.all(dropped.map((u) => tween(u, { x: u.x + Carrier.SIZE }, AdditionWindow.SHIFT_DURATION_MS)));
+      // 5) loop continues until every charge asked for has been spent.
     }
 
-    // 6) only once every unit has been generated does what arrived finally
-    // move — to the left side of the most recently dropped unit (now the
-    // leftmost of the group, right next to the drop point). A row is measured
-    // by its own width, so `x + 3` closes up the same way `5 + 3` does.
-    const mostRecent = dropped[dropped.length - 1];
-    const cargo = this.tileOnBelt;
-    const arrivedLeft = mostRecent.x - MachinationsWindow.widthOf(cargo);
-    await tween(
-      cargo,
-      { x: MachinationsWindow.xForLeft(cargo, arrivedLeft) },
-      AdditionWindow.SHIFT_DURATION_MS,
-    );
-
-    const units = [cargo, ...dropped];
-
-    // 7) slide everything right, clear of the bubble's visible area (the belt
-    // mask clips them from view once they pass its right edge) —
-    // last-in-first-out, so the most recently generated unit leads and what
-    // arrived leaves last.
-    await this._clearBubble(units);
-
-    // 8) hide the bubble now that the row is safely out of sight behind it.
-    this.visible = false;
-
-    // 9) **who emits the output.** Handed a single carrier, this window is the
-    // thing that puts the finished row on the board, so it rides out through the
-    // machine's outlet. Handed a `Consist`, it is not: the run's own cargo never
-    // left the machine, the scene applies the operator and rebuilds the row at
-    // the outlet itself, and what is standing on this belt is a drawing of the
-    // input that has now been read. It goes with the bubble.
-    if (!this.carriesRow) await this._emergeFromMachine(units);
-
-    // 10) wait, then the caller closes the window.
-    await new Promise((resolve) => setTimeout(resolve, AdditionWindow.CLOSE_WAIT_MS));
-
-    return units;
+    return dropped;
   }
 
   _clearBubble(units) {
+    // Nothing survived. `2 − 2` is a real answer and it is the empty collection;
+    // the arithmetic below would take the minimum of nothing and shift the exit by
+    // Infinity.
+    if (!units.length) return Promise.resolve();
+
     const clearX = MachinationsWindow.WIDTH + AdditionWindow.CLEAR_MARGIN;
-    const shift = clearX - MachinationsWindow.leftOf(units[0]);
+    // Measured off the **leftmost** member, not `units[0]`. In the addition
+    // sequence those are the same thing — what arrived leads the list and ends up
+    // leftmost — but subtraction can cancel the arriving value away entirely,
+    // leaving a list whose first entry is the *rightmost* box. Taking the minimum
+    // means the whole row clears the mask whatever survived it.
+    const leftmost = Math.min(...units.map((unit) => MachinationsWindow.leftOf(unit)));
+    const shift = clearX - leftmost;
     const lastIndex = units.length - 1;
 
     const exits = units.map((unit, i) => {
