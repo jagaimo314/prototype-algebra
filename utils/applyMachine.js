@@ -15,14 +15,28 @@ export function applyMachine(unitTile, machineTile, { showMachinationWindow = tr
   const machineFunction = machineTile.machineFunction;
   if (!machineFunction) return Promise.resolve(null);
 
-  return runMachine(unitTile, machineTile, machineFunction, showMachinationWindow).then((units) => {
-    // A run spends every charge the machine was loaded with — the window's
-    // gauge emptied a slug at a time as it worked, and the tile's own magazine
-    // now matches it. A run that never happened (an operator with no window)
-    // costs nothing, so the tube is left alone.
-    if (units) machineTile.emptyMagazine();
-    return units;
-  });
+  // **The hopper drains first.** Whatever brought us here has already travelled
+  // into the machine — `checkMachineAdjacency` tweens the carrier to its centre
+  // before calling this — so the machine is holding both operands and the bubble
+  // has not opened yet. That is the same instant `SchematicScene` drains at on the
+  // run, reached by a different road. A no-op for a machine holding a magazine or
+  // an `Operand`, which is every operator but `+` and `−`.
+  return machineTile
+    .drainLoad()
+    .then(() => runMachine(unitTile, machineTile, machineFunction, showMachinationWindow))
+    .then((units) => {
+      // A run spends everything the machine was loaded with — the window's gauge
+      // emptied a slug at a time as it worked, and the tile now matches it. A run
+      // that never happened (an operator with no window) costs nothing, so what
+      // the machine is holding is left alone.
+      //
+      // `emptyLoad` rather than `emptyMagazine` because a `+` or a `−` no longer
+      // has a tube: it holds its operand as boxes in its hopper. Those have
+      // already gone down the throat by this point, so for those two this is the
+      // backstop rather than the event — see the drain above.
+      if (units) machineTile.emptyLoad();
+      return units;
+    });
 }
 
 function runMachine(unitTile, machineTile, machineFunction, showMachinationWindow) {

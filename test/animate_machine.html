@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>prototype-algebra — machine signals</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #1a1a1a; }
+    #app { display: block; }
+    #controls {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 1;
+    }
+    /* One row per machine, because which of the two you drove is the whole point:
+       the deck that turns is the one feeding *that* machine. */
+    .rig {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      color: #b8c2c4;
+    }
+    .rig .name { width: 96px; font-weight: bold; }
+    #controls button {
+      font-family: Arial, sans-serif;
+      font-weight: bold;
+      font-size: 13px;
+      padding: 7px 14px;
+      border: none;
+      border-radius: 4px;
+      background: #3498db;
+      color: white;
+      cursor: pointer;
+    }
+    #controls button:hover { background: #2980b9; }
+    /* `Play cycle` is the whole turn — activate, run, stand down — and the other
+       three are for holding a state still while it is tuned. */
+    #controls button.cycle { background: #16a085; }
+    #controls button.cycle:hover { background: #12876f; }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <div class="rig">
+      <span class="name">&times;3 in cell 1</span>
+      <button id="up-cycle" class="cycle">Play cycle</button>
+      <button id="up-activate">Activate</button>
+      <button id="up-run">Run</button>
+      <button id="up-stop">Stand down</button>
+    </div>
+    <div class="rig">
+      <span class="name">&times;3 in cell 5</span>
+      <button id="down-cycle" class="cycle">Play cycle</button>
+      <button id="down-activate">Activate</button>
+      <button id="down-run">Run</button>
+      <button id="down-stop">Stand down</button>
+    </div>
+  </div>
+  <div id="app"></div>
+  <script type="module" src="./animate_machine.js"></script>
+</body>
+</html>

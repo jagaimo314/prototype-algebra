@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Ticker } from 'pixi.js';
 import { theme } from '../theme.js';
 
 // A chain-and-flight conveyor, drawn as line art in the same hand as
@@ -56,6 +56,16 @@ export class ConveyorBelt extends Container {
   static ROTATION_ARROW_RADIUS = 10;
   static ARROWHEAD = 5;
 
+  // How fast the deck travels when the drums are turning, in the belt's own units
+  // per second. A drawing rate rather than a physical one — it has no relationship
+  // to how fast `SchematicScene` actually slides a consist, and it should not: this
+  // says *the run is live*, not *your cargo is moving at this speed*.
+  //
+  // Chosen against the spokes rather than by eye. An X has a 90° visual period, so
+  // at this speed a full cycle takes about a second and a half — slow enough to read
+  // as one drum turning rather than as a flicker.
+  static SURFACE_SPEED = 30;
+
   // The frame member inside the loop, hung below the barrel axis.
   static STRINGER = { drop: 4, height: 10 };
 
@@ -73,9 +83,10 @@ export class ConveyorBelt extends Container {
   static CENTRELINE_ALPHA = 0.55;
   static CENTRELINE_DASH = { on: 14, gap: 4, dot: 2 };
 
-  // `direction` only turns the rotation arrows around: 1 runs the deck left to
-  // right, -1 runs it back. Nothing else about the drawing changes, because
-  // nothing else about a conveyor does.
+  // `direction` is which way the deck runs: 1 left to right, -1 back. It turns the
+  // rotation arrow around, and — if the drums are turning (`setTurning`) — it is
+  // the sign they turn by. Nothing else about the drawing changes, because nothing
+  // else about a conveyor does.
   constructor({ cells, cellPitch = ConveyorBelt.CELL_PITCH, direction = 1 } = {}) {
     super();
 
@@ -86,6 +97,11 @@ export class ConveyorBelt extends Container {
     this.cells = cells;
     this.cellPitch = cellPitch;
     this.direction = Math.sign(direction) || 1;
+
+    // The spoked faces, collected as they are drawn so `_spin` has something to
+    // turn without walking the tree. Must exist before `_draw`, which fills it.
+    this._drums = [];
+    this._isTurning = false;
 
     this._draw();
   }
@@ -313,10 +329,11 @@ export class ConveyorBelt extends Container {
     this.addChild(this._arrow);
   }
 
-  // Turn the run around. Only the rotation arrow changes, which is the whole
+  // Turn the run around. Only the rotation arrow is *redrawn*, which is the whole
   // reason the inverse is cheap — but it has to change, because a segment handing
-  // an operand back upstream is genuinely running the other way and a still
-  // drawing has no other way to say so.
+  // an operand back upstream is genuinely running the other way and a still drawing
+  // has no other way to say so. Turning drums need no redraw at all: `_spin` reads
+  // `this.direction` every tick, so they reverse on their own.
   setDirection(direction) {
     const next = Math.sign(direction) || 1;
     if (next === this.direction) return;
@@ -329,36 +346,97 @@ export class ConveyorBelt extends Container {
     this.addChild(this._arrow);
   }
 
+  // **The drum stands at its own axis**, so the part of it that turns can be drawn
+  // about (0, 0) and simply rotated. Everything here used to be drawn at (cx, cy)
+  // inside a container at the origin, which was fine while nothing moved and would
+  // have swung the spokes around the belt's left edge the moment anything did.
   _barrel(cx) {
     const { BARREL_RADIUS, HUB_RADIUS, SPOKE_RADIUS, OUTLINE_WIDTH, DETAIL_WIDTH } = ConveyorBelt;
     const { HAIRLINE_WIDTH, HAIRLINE_ALPHA } = ConveyorBelt;
-    const cy = this.axisY;
 
     const barrel = new Container();
+    barrel.position.set(cx, this.axisY);
 
-    const face = new Graphics().circle(cx, cy, BARREL_RADIUS).fill(theme.sheet);
-    face.circle(cx, cy, BARREL_RADIUS).stroke({ width: OUTLINE_WIDTH, color: theme.line });
+    const face = new Graphics().circle(0, 0, BARREL_RADIUS).fill(theme.sheet);
+    face.circle(0, 0, BARREL_RADIUS).stroke({ width: OUTLINE_WIDTH, color: theme.line });
     barrel.addChild(face);
 
+    // **The spokes are the whole of the motion, and they are the only part that
+    // may be.** The face is a circle and looks identical at every angle, so
+    // spinning it would cost a transform and show nothing. The hub's cross is a
+    // **centre mark** — a drafting convention for where the axis is, not a feature
+    // of the drum — and centre marks do not rotate.
+    //
+    // That leaves an X: four rays at 90° spacing, so a quarter turn is a full
+    // visual cycle. Taking the hub's cross round with it would have made eight rays
+    // at 45° and halved the period, which is where a spinning wheel starts to
+    // strobe rather than turn.
     const spokes = new Graphics()
-      .moveTo(cx - SPOKE_RADIUS, cy - SPOKE_RADIUS)
-      .lineTo(cx + SPOKE_RADIUS, cy + SPOKE_RADIUS)
-      .moveTo(cx + SPOKE_RADIUS, cy - SPOKE_RADIUS)
-      .lineTo(cx - SPOKE_RADIUS, cy + SPOKE_RADIUS)
+      .moveTo(-SPOKE_RADIUS, -SPOKE_RADIUS)
+      .lineTo(SPOKE_RADIUS, SPOKE_RADIUS)
+      .moveTo(SPOKE_RADIUS, -SPOKE_RADIUS)
+      .lineTo(-SPOKE_RADIUS, SPOKE_RADIUS)
       .stroke({ width: HAIRLINE_WIDTH, color: theme.line, alpha: HAIRLINE_ALPHA });
     barrel.addChild(spokes);
+    this._drums.push(spokes);
 
-    const hub = new Graphics().circle(cx, cy, HUB_RADIUS).fill(theme.sheet);
-    hub.circle(cx, cy, HUB_RADIUS).stroke({ width: DETAIL_WIDTH, color: theme.line });
+    const hub = new Graphics().circle(0, 0, HUB_RADIUS).fill(theme.sheet);
+    hub.circle(0, 0, HUB_RADIUS).stroke({ width: DETAIL_WIDTH, color: theme.line });
     hub
-      .moveTo(cx - HUB_RADIUS + 1, cy)
-      .lineTo(cx + HUB_RADIUS - 1, cy)
-      .moveTo(cx, cy - HUB_RADIUS + 1)
-      .lineTo(cx, cy + HUB_RADIUS - 1)
+      .moveTo(-HUB_RADIUS + 1, 0)
+      .lineTo(HUB_RADIUS - 1, 0)
+      .moveTo(0, -HUB_RADIUS + 1)
+      .lineTo(0, HUB_RADIUS - 1)
       .stroke({ width: HAIRLINE_WIDTH, color: theme.line, alpha: HAIRLINE_ALPHA });
     barrel.addChild(hub);
 
     return barrel;
+  }
+
+  // **Whether the drums are turning** — the deck running, said as motion instead of
+  // as an arrow.
+  //
+  // **Off by default**, and that is deliberate rather than lazy. A belt is drawn on
+  // six pages and inside every machination bubble, and a run that turns whether or
+  // not anything is being driven says the wrong thing about all of them. Wiring it
+  // to `DriveLever` is the obvious next step and it is a real decision, not a line:
+  // segments reverse during a fold and a spent stretch is not doing anything, so
+  // *which* segments turn *when* is the question. See the rough edges.
+  //
+  // The rotation arrow stays. It is what a **still** drawing has, and every page
+  // that never calls this still needs it.
+  setTurning(turning) {
+    const next = Boolean(turning);
+    if (next === this._isTurning) return;
+
+    this._isTurning = next;
+
+    if (next) Ticker.shared.add(this._spin, this);
+    else Ticker.shared.remove(this._spin, this);
+  }
+
+  get isTurning() {
+    return this._isTurning;
+  }
+
+  // Surface speed over the drum's radius — so the drums turn at the rate the deck
+  // they carry is travelling, rather than at a rate somebody liked. `direction` is
+  // the same sign the rotation arrow reads, so a segment running backwards during a
+  // fold turns backwards too, with nothing extra to keep in step.
+  _spin(ticker) {
+    const step =
+      (ConveyorBelt.SURFACE_SPEED / ConveyorBelt.BARREL_RADIUS) *
+      (ticker.deltaMS / 1000) *
+      this.direction;
+
+    for (const drum of this._drums) drum.rotation += step;
+  }
+
+  // `_rebuildSegments` destroys and redraws the whole run on every placement, so a
+  // ticker listener left behind here would accumulate one per belt per drop.
+  destroy(options) {
+    this.setTurning(false);
+    super.destroy(options);
   }
 
   // Which way the deck runs, said the only way a still drawing can say it: an

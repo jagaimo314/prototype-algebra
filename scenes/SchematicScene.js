@@ -19,7 +19,8 @@ import { DebugButton } from '../components/DebugButton.js';
 import { VariableLegend } from '../components/VariableLegend.js';
 import { UnitTile } from '../components/UnitTile.js';
 import { VariableTile } from '../components/VariableTile.js';
-import { Operand } from '../components/Operand.js';
+import { HopperLoad } from '../components/HopperLoad.js';
+import { SignalMast } from '../components/SignalMast.js';
 import { tween } from '../utils/animate.js';
 import { openCarrier, retireCarrier, spendLegend } from '../utils/convertVariable.js';
 import { nextOperation, foldedNumber } from '../utils/precedence.js';
@@ -283,11 +284,43 @@ export class SchematicScene extends Container {
   // edge, so the machine covers its inner half and the run reads as plugged into
   // rather than laid over.
   _buildRun() {
+    // **Four layers, and their order is the whole of "cargo travels *through* a
+    // machine rather than over it".**
+    //
+    //   beltLayer     the run itself — chain, flights, barrels.
+    //   stationLayer  the dashed outline of an empty cell. **Under** the cargo: an
+    //                 open station is a gap in the run, and a box passing through a
+    //                 gap is not behind anything. Dashes drawn over it would read
+    //                 as a box behind a machine that is not there.
+    //   _cargoLayer   the consist, and everything that leaves it on the way to the
+    //                 scale. Above the deck it stands on, below anything standing
+    //                 in the deck.
+    //   runLayer      the machines.
+    //
+    // **A machine hides the cargo inside it by being drawn on top of it**, which is
+    // what `MachineDrawing`'s paper-coloured fills have always been for. Between
+    // them the body, the hopper and the two port stubs are opaque across exactly
+    // `inletMouth()` to `outletMouth()` in the band a carrier travels — so the
+    // occlusion begins and ends precisely at the mouths, which is the same edge
+    // `_clipConsistLeftOf` cuts on, arrived at by construction instead of by
+    // arithmetic.
+    //
+    // That is worth the reordering because **the clips only cover the machine the
+    // row is being fed into.** A row travelling on from a spent machine, or lying
+    // across one it has not reached, was drawn straight over the front of it — and
+    // a spent machine is still fully opaque (`MachineTile.spend` clears what it was
+    // carrying and dims nothing), so it has every right to hide what is inside it.
+    // Now every machine does, always, whether or not it is the one working.
+    //
+    // The clips stay. They do a job layering cannot: they hide the part of a row
+    // that is *wider than the machine* and would otherwise stick out of the far
+    // side while it is still being fed into the near one.
     this.beltLayer = new Container();
-    this.sheet.addChild(this.beltLayer);
-
+    this.stationLayer = new Container();
+    this._cargoLayer = new Container();
     this.runLayer = new Container();
-    this.sheet.addChild(this.runLayer);
+
+    this.sheet.addChild(this.beltLayer, this.stationLayer, this._cargoLayer, this.runLayer);
 
     this.stations = this.stationCells.map((cell) => {
       const origin = this._stationOrigin(cell);
@@ -298,20 +331,27 @@ export class SchematicScene extends Container {
         portY: MachineTile.portOffset(),
       });
       zone.position.set(origin.x, origin.y);
-      this.runLayer.addChild(zone);
+      this.stationLayer.addChild(zone);
 
       // `offered` is whether this request is using the cell. An unoffered
       // station is not a station at all this time round: no outline, and a
       // machine dropped on it goes home. `load` sets it.
-      return { cell, zone, origin, machine: null, offered: true };
+      //
+      // `signal` is the `SignalMast` a placed machine carries — see `_placeInCell`.
+      // Null while the cell is empty, which is also what makes `_announce` safe on
+      // a station nothing is standing in.
+      return { cell, zone, origin, machine: null, signal: null, offered: true };
     });
 
     this.segments = [];
     this._rebuildSegments();
   }
 
-  // Stands on the deck, so it goes on after everything the deck is made of —
-  // but **under the wall**, which is added next and draws over it.
+  // Stands on the deck, above everything the deck is made of and **below anything
+  // standing in it** — the layer itself is cut in `_buildRun`, where its place in
+  // the stack is the point and can be read against the three around it.
+  //
+  // Still **under the wall**, which is added after the whole run and draws over it.
   //
   // Everything that travels the deck shares this one band: the row itself, and
   // whatever leaves it on the way to the scale. A box crossing the bore has to
@@ -320,9 +360,6 @@ export class SchematicScene extends Container {
   // mid-discharge has to land here. Handing it to `this.sheet` instead would
   // `addChild` it on top of the very wall it is supposed to be going through.
   _buildConsist() {
-    this._cargoLayer = new Container();
-    this.sheet.addChild(this._cargoLayer);
-
     this.consist = new Consist(this._stage, { label: this._request.label ?? 'x' });
     this._cargoLayer.addChild(this.consist);
   }
@@ -417,12 +454,49 @@ export class SchematicScene extends Container {
 
   // Where a machine's operand block stands, in the run layer's own space. Both
   // the machine and the travelling boxes live there, so a fold needs no
-  // coordinate conversion beyond the one `Operand.detach` already does.
+  // coordinate conversion beyond the one `detach` already does.
+  //
+  // **Read off the live block, not rebuilt from constants.** There are two
+  // drawings of a held value and they rest in different places — an `Operand`
+  // clears the tile's top edge by `OPERAND_LIFT`, a `HopperLoad` stands on the
+  // hopper's lip — so asking the machine where it put the thing is the only
+  // answer that stays true for both. The fallback is the `Operand` position, for
+  // a station whose machine holds a value with no drawing (a fractional `+½`).
   _operandAnchor(station) {
+    const block = station.machine?.operand;
+
     return {
-      x: station.origin.x + MachineTile.SIZE / 2,
-      y: station.origin.y - MachineTile.OPERAND_LIFT,
+      x: station.origin.x + (block ? block.x : MachineTile.SIZE / 2),
+      y: station.origin.y + (block ? block.y : -MachineTile.OPERAND_LIFT),
     };
+  }
+
+  // **The stretch of run that feeds a machine**: everything between it and the
+  // nearest machine standing to its left, or the head of the run if there is none.
+  //
+  // That is the deck that turns while this machine takes its turn — the run it is
+  // about to take its left-hand operand off. Everything downstream is holding
+  // still, and everything upstream of the previous machine was dealt with by the
+  // previous machine. Between the mast and this, a turn of the run says both halves
+  // of what it means: the rings pick out *which* machine, and the moving belt picks
+  // out *what it is about to take*.
+  //
+  // **The nearest machine to the left, spent or not.** A machine standing in the
+  // run is a break in it whether or not it has already acted, so this reads
+  // `stations` rather than the chain.
+  _feedSegments(station) {
+    const previous = this.stations
+      .filter((other) => other.machine && other.cell < station.cell)
+      .pop();
+
+    const from = (previous ? previous.cell : -1) + 1;
+    const to = station.cell - 1;
+
+    return this.segments.filter(({ from: at, count }) => at <= to && at + count - 1 >= from);
+  }
+
+  _setFeedTurning(station, turning) {
+    for (const { belt } of this._feedSegments(station)) belt.setTurning(turning);
   }
 
   // The conveyors strictly between two stations — the stretch an operand travels
@@ -584,9 +658,14 @@ export class SchematicScene extends Container {
 
     this.consist.position.set(this._cellX(CRATE_CELL), BELT.deckY);
 
-    // A fold leaves the segment it crossed running backwards, so a retry has to
-    // put every drive the right way round again.
-    for (const { belt } of this.segments) belt.setDirection(SchematicScene.RUN_DIRECTION);
+    // A fold leaves the segment it crossed running backwards, and a turn of the run
+    // leaves the stretch it was feeding on, so a retry has to put every drive the
+    // right way round and stop it. Both matter for the same reason: a board handed
+    // a fresh request should look like one nothing has happened on yet.
+    for (const { belt } of this.segments) {
+      belt.setDirection(SchematicScene.RUN_DIRECTION);
+      belt.setTurning(false);
+    }
 
     this._resetLedger();
     this.lever.reset();
@@ -661,6 +740,9 @@ export class SchematicScene extends Container {
         station.machine.removeFromParent();
         station.machine.destroy({ children: true });
         station.machine = null;
+        // Destroyed with the tile it hangs off, but the station must stop pointing
+        // at it — `_announce` guards on this being there.
+        station.signal = null;
         emptied = true;
       }
       station.zone.visible = station.offered;
@@ -796,6 +878,14 @@ export class SchematicScene extends Container {
     this.runLayer.addChild(machineTile);
     machineTile.position.set(station.origin.x, station.origin.y);
 
+    // **How this machine will say its turn has come.** A child of the tile, so it
+    // takes the machine's position and its NOMINAL-authored geometry lands where
+    // the drawing's does — and so `_clearPlaced`, which destroys the tile with its
+    // children, takes it away again without knowing it is there. Stowed until
+    // `_announce` raises it, so a board that is never driven never draws one.
+    station.signal = new SignalMast({ size: MachineTile.SIZE });
+    machineTile.addChild(station.signal);
+
     station.zone.visible = false;
 
     // The cell is no longer open, so the belt that was running through it breaks
@@ -867,15 +957,27 @@ export class SchematicScene extends Container {
       await pause(SchematicScene.DWELL_MS);
 
       if (step.kind === 'fold') await this._fold(step.target, step.source);
-      else await this._applyToConsist(step.machine, chain);
+      else await this._applyToConsist(step.machine);
 
       await pause(SchematicScene.DWELL_MS);
     }
 
     // Out the far end, whatever happened on the way — and through the wall, if
-    // there is one to go through.
+    // there is one to go through. **This is the run-out**, and it is the only one:
+    // a machine's turn no longer sends the row on to the next machine, because the
+    // next machine's own turn has to be able to announce itself *before* the cargo
+    // travels to it. See the end of `_applyToConsist`.
+    //
+    // The stretch carrying it turns for the whole of it, discharge included, found
+    // by the same rule that finds the stretch feeding a machine — the wall is
+    // simply the last thing this belt feeds.
+    const exit = this._exitStation();
+    this._setFeedTurning(exit, true);
+
     await this._slideConsistTo(this._runOutX());
     if (this.tally) await this._discharge();
+
+    this._setFeedTurning(exit, false);
 
     this._driving = false;
     this.emit('runcomplete', this.contents);
@@ -921,24 +1023,45 @@ export class SchematicScene extends Container {
 
   // **A machine acting on the running collection — one turn of the run.**
   //
-  // The row does not sail across the machine's face any more. It goes *in*:
+  // The row does not sail across the machine's face any more. It goes *in*, and
+  // before it does, the machine says it is the one about to take it:
   //
-  //   1. up to the inlet, then through it, each member vanishing at the mouth
-  //   2. once the whole row is inside, the board decides whether to show the work
-  //   3. the window plays, if there is one
-  //   4. what the machine made of it comes back out of the outlet
-  //   5. and carries on down the run, to the next machine or to the exit
+  //   1. the mast comes up, and sends three pulses — *my turn*
+  //   2. the feeding deck starts, the row comes up to the inlet and goes through
+  //      it, and the mast stands down — all on the same beat
+  //   3. once the whole row is inside, the hopper drains down after it
+  //   4. the window plays, if there is one
+  //   5. what the machine made of it comes back out of the outlet
+  //   6. and, if nothing else has a turn coming, out to the exit
   //
-  // Steps 2 and 3 are the only optional part, and `machinations` is what makes
-  // them so. Everything else happens on every turn.
-  async _applyToConsist(link, chain) {
+  // Step 4 is the only optional part, and `machinations` is what makes it so.
+  // Everything else happens on every turn — step 3 costs nothing on a machine with
+  // nothing in its throat.
+  //
+  // **The whole of step 1 finishes before anything moves**, and that ordering is
+  // the claim rather than pacing. Precedence is settled before any cargo travels —
+  // in `1 + 3 × 2` the `×` binds before the consist has moved at all — so the only
+  // honest way to say which machine chose itself is into a still drawing.
+  // The chain used to be passed in, to work out where the row went next. It no
+  // longer goes anywhere next — see the end of this method — so a turn only needs
+  // the link whose turn it is.
+  async _applyToConsist(link) {
     const station = link.station;
     const machine = station.machine;
 
     const inletX = this._inletX(station);
     const outletX = this._outletX(station);
 
-    // 1 — up to the pipe, then in. Two moves rather than one: arriving at a
+    // 1 — the claim.
+    await this._announce(station);
+
+    // 2 — the work. Three things start together and that is what says they are one
+    // event: the stretch feeding this machine starts running, the row travels up
+    // to the pipe and through it, and the mast stands down over the top of it. The
+    // mast is much the shortest of the three, which is right — it was the claim,
+    // not the work.
+    //
+    // The approach and the feed are two moves rather than one: arriving at a
     // machine and being taken into it are different events, and the row is fed
     // slower than it travels.
     //
@@ -947,15 +1070,30 @@ export class SchematicScene extends Container {
     // means there is no frame where it is switched on over a row that is already
     // touching the machine.
     this._clipConsistLeftOf(inletX);
-    await this._slideConsistTo(inletX - this.consist.consistWidth / 2);
-    await this._feedInto(inletX);
+    this._setFeedTurning(station, true);
 
-    // 2 and 3 — the machine now holds both operands and nothing is standing on
-    // the deck. This is the only moment a window could play, because it is the
-    // only moment the belt has nothing to say.
+    await Promise.all([this._standDown(station), this._bringInTo(inletX)]);
+
+    // The row is inside. Nothing is being carried, so nothing is running.
+    this._setFeedTurning(station, false);
+
+    // 3 — the hopper drains. The row is inside and the deck is empty, so the only
+    // thing left moving is what the machine was holding going in after it: a `+`
+    // or a `−` stands its operand in its throat (see `HopperLoad`) and the boxes go
+    // down it once the thing they are about to be added to has arrived.
+    //
+    // **Before the window, not after.** The bubble is the machine thinking, and it
+    // cannot be thinking with material still standing in its mouth — by the time
+    // the work is shown, everything the machine is working on is inside it. A `×`
+    // or a `÷` holds an `Operand` instead and this is a no-op for it.
+    await machine.drainLoad();
+
+    // 4 — the machine now holds both operands and nothing is standing on the deck
+    // or in the hopper. This is the only moment a window could play, because it is
+    // the only moment the belt has nothing to say.
     if (this._machinations) await this._showMachinations(machine);
 
-    // 4 — what comes out. The operand empties as the new row is built: the boxes
+    // 5 — what comes out. The operand empties as the new row is built: the boxes
     // the machine was holding are the ones about to stand on the deck.
     this._contents = applyOperator(this._contents, link.operator, link.number);
     machine.operand?.setCount(0);
@@ -964,8 +1102,50 @@ export class SchematicScene extends Container {
     await this._spend(link);
     this._recordCarried(station);
 
-    // 5 — on down the run.
-    await this._slideConsistTo(this._nextStopX(link, chain));
+    // **And the turn ends there — the row is not run on.** It used to be sent up to
+    // the next machine's mouth from here, which was harmless while nothing on the
+    // board announced itself and is fatal now: the next machine would make its
+    // claim over a row already standing at its pipe, and its step 2 would have
+    // nothing left to move. **The approach belongs to the machine being
+    // approached**, so the row stays where the outlet put it until that machine has
+    // said its piece.
+    //
+    // Nothing is lost by dropping it. `runDrive` runs the row out to the exit once
+    // the whole chain is spent, which is the only case this ever had to cover on
+    // its own — and `_nextStopX`, which used to work out which of the two it was,
+    // is gone with it.
+  }
+
+  // **The end of the run, as a station.** `_feedSegments` only ever asks a station
+  // for its `cell`, so the wall is the last thing the run feeds and the stretch
+  // that carries the row out is found by the same rule that finds the stretch
+  // feeding a machine — rather than by a second one that could disagree with it.
+  _exitStation() {
+    return { cell: this.cells };
+  }
+
+  // **The claim, made into a still drawing.** The mast comes up and sends its three
+  // pulses, and nothing else on the board moves while it does — which is the whole
+  // point, because precedence is decided before any cargo travels.
+  //
+  // Safe on a station with no machine in it, so callers do not have to ask.
+  async _announce(station) {
+    if (!station.signal) return;
+
+    await station.signal.activate();
+    await station.signal.run();
+  }
+
+  _standDown(station) {
+    return station.signal ? station.signal.stop() : Promise.resolve();
+  }
+
+  // Up to the pipe, then through it — the row's half of step 2, pulled out so it
+  // can be started on the same beat as the deck and the mast without an inline
+  // async function in the middle of the sequence.
+  async _bringInTo(inletX) {
+    await this._slideConsistTo(inletX - this.consist.consistWidth / 2);
+    await this._feedInto(inletX);
   }
 
   // **Through the wall and onto the scale.**
@@ -1154,7 +1334,15 @@ export class SchematicScene extends Container {
     this._unclipConsist();
   }
 
-  // **The row is masked while it is passing through a machine.**
+  // **The row is masked while it is passing through a machine — as well as being
+  // behind it.**
+  //
+  // The two do different jobs and both are needed. **Layering** (see `_buildRun`)
+  // is what makes a machine hide what is inside it, always, whether or not it is
+  // the machine working — a row travelling on past a spent one is covered by it
+  // the same way. **This clip** is what hides the part of a row that is *wider
+  // than the machine* and would otherwise be seen sticking out of the far side
+  // while it is still going into the near one, which no amount of stacking can do.
   //
   // A stationary window on the deck, so a member is cut off at the mouth as it
   // feeds in and uncovered at the mouth as it comes out — it goes *into* the
@@ -1167,10 +1355,11 @@ export class SchematicScene extends Container {
   // its masked exit lane, for the same reason: a mask is the only way to say that
   // the pipe is the *only* place cargo can appear.
   //
-  // Masking the consist rather than reparenting it is what keeps the row on the
-  // deck in front of the run, where it has to be — it travels over everything the
-  // deck is made of, so "behind the drawing" was never available to it the way it
-  // is to a single tile in a MachineTile's contentLayer.
+  // Masking the consist rather than reparenting it is still the right call: the
+  // row has to stay in one container to be laid out and slid as one, and the clip
+  // edge is a place on the *sheet* rather than a place in the tree. Reparenting
+  // into a `MachineTile`'s `contentLayer`, which is what `machineAdjacency.js`
+  // does to a single tile, has never been available to a whole row.
   _clipConsistLeftOf(x) {
     this._clipConsist(x - SchematicScene.CLIP_SPAN, x);
   }
@@ -1254,22 +1443,6 @@ export class SchematicScene extends Container {
       width: toX - fromX,
       height: CLIP_RISE * 2,
     });
-  }
-
-  // Where the row runs to once a machine is done with it: up to the next machine
-  // that still has to act, or off the end if none has. Read off the chain rather
-  // than the stations, because "still has to act" is a fact about the run in
-  // progress and not about what was placed.
-  //
-  // The consist only ever moves right, so this can take the first match — see the
-  // ordering property in runDrive.
-  _nextStopX(link, chain) {
-    const ahead = chain.find(
-      (other) => !other.spent && other.station.cell > link.station.cell,
-    );
-
-    if (!ahead) return this._runOutX();
-    return this._inletX(ahead.station) - this.consist.consistWidth / 2;
   }
 
   // **Where the run ends**: the pipe's mouth when there is a wall to go through,
@@ -1359,6 +1532,20 @@ export class SchematicScene extends Container {
   // multiplier has had it. Six legs, and each one is a mask away from a straight
   // line between two anchors, which is what this used to be.
   //
+  // **The material is visible across the pipe whatever the machine was showing.**
+  // A `+` states its operand in its hopper only while the count is one a throat can
+  // hold (`HopperLoad.statesInBoxes`); past that it hands the number to its plate
+  // and stands nothing in its mouth. That is a fair thing for a machine at rest to
+  // do and an unacceptable thing for a fold to do — a value moving from one machine
+  // to another invisibly is the numeral this whole apparatus exists to replace. So
+  // the two hopper legs are **conditional** and the pipe legs are **not**: the row
+  // that crosses is always drawn, every box of it, however many.
+  //
+  // It crosses as a `HopperLoad.ROW` rather than a column for a second and
+  // independent reason: a pipe is one carrier tall, so a column cannot come out of
+  // it. The turn happens inside the machine, hidden, which is the only place this
+  // board reformats anything.
+  //
   // The masks are what make it read. `_clipAbove` at the hopper's mouth means the
   // block is cut off at the lip as it goes down rather than sliding over the
   // drawing; `_clipBetween` the two pipe mouths does *both* ends of the horizontal
@@ -1379,24 +1566,54 @@ export class SchematicScene extends Container {
     const inletX = this._inletX(source.station);
     const portY = this._portY(target.station);
 
-    // The boxes the machine was holding, taken out of it as one parcel. Standing
-    // at the same place and drawn the same way, so nothing appears to change
-    // hands — the machine simply stops being the thing that owns them.
-    const parcel = new Container();
-    parcel.position.set(rest.x, rest.y);
-    this.runLayer.addChild(parcel);
-    holder.operand.detach(parcel);
+    // The stretch the material crosses. Hoisted, because it is now both the run
+    // that has to be seen turning while the boxes are on it and the run that has to
+    // be seen reversed while they come back.
+    const crossed = this._segmentsBetween(target.station.cell, source.station.cell);
 
-    const width = Operand.blockWidth(target.number);
-    const height = Operand.blockHeight(target.number);
+    // 0 — **the `×` announces itself, and this is the case that most needs it.** A
+    // fold acts on a machine the consist never visits: without a signal, the only
+    // evidence that this machine chose itself is a number changing on its
+    // neighbour's plate. It is the source that claims, not the target — the target
+    // is being reached into.
+    await this._announce(source.station);
 
-    // 1 — down the hopper, until the top of the block is under the lip.
-    let clip = this._clipAbove(parcel, hopperY);
-    await tween(parcel, { y: hopperY + height }, SchematicScene.FOLD_HOPPER_MS);
+    // 1 — the work begins. The deck between them starts running, the mast stands
+    // down, and the boxes go down the hopper, all on the same beat — the same three
+    // things step 2 of a consist's turn starts together, for the same reason.
+    //
+    // The hopper leg plays **only if there is anything standing in the throat.** A
+    // machine whose plate is carrying the number (`+12`, `+½` — see
+    // `HopperLoad.statesInBoxes`) has nothing above the lip to send down, and the
+    // value is already inside it. Skipping it is the truthful drawing, not a
+    // shortcut: nothing was standing there to be seen going anywhere.
+    for (const { belt } of crossed) belt.setTurning(true);
+
+    await Promise.all([
+      this._standDown(source.station),
+      this._lowerHeldValue(holder, rest, hopperY),
+    ]);
 
     // 2 — out of this machine's outlet, across, and in at the next one's inlet.
-    clip = this._unclip(parcel, clip);
-    clip = this._clipBetween(parcel, outletX, inletX, portY);
+    //
+    // **A row, not a column, and it is always drawn.** Two reasons and they are
+    // separate. A pipe is `MachineDrawing.PORT_HEIGHT` — one carrier — so a column
+    // three boxes tall cannot come out of a mouth it is three times the height of;
+    // laid flat it fits exactly, which is what the mouth is cut for. And a machine
+    // may keep its operand to itself while it is *sitting* there, but it may not
+    // hand it to another machine invisibly: a fold is the one thing on this board
+    // that exists to show a held value being acted on, so the material has to be
+    // material the whole way across. `HopperLoad.ROW` is both of those.
+    //
+    // The turn from column to row happens **inside the machine**, hidden by the
+    // clip swap — the same place the run reformats a consist, and the only place
+    // this board reformats anything.
+    const parcel = holder.operand.like(target.number, { layout: HopperLoad.ROW });
+    const width = parcel.blockWidth;
+    const height = parcel.blockHeight;
+
+    this.runLayer.addChild(parcel);
+    const clip = this._clipBetween(parcel, outletX, inletX, portY);
     parcel.position.set(outletX - width / 2, portY + height / 2);
     await this._slideTo(parcel, inletX + width / 2, SchematicScene.FOLD_TRAVEL_MS);
 
@@ -1405,12 +1622,14 @@ export class SchematicScene extends Container {
     // come back than went in.
     parcel.destroy({ children: true });
 
-    const grown = Operand.blockWidth(product);
-    const grownHeight = Operand.blockHeight(product);
+    // Still a row — it has the same pipe to come back through. Built before it is
+    // measured, because the block is what knows its own size.
+    const produced = holder.operand.like(product, { layout: HopperLoad.ROW });
+    const grown = produced.blockWidth;
+    const grownHeight = produced.blockHeight;
 
     // Standing *inside* the machine that made it — to the right of the inlet it
     // is about to come back out of, not in the gap short of it.
-    const produced = new Operand(product);
     produced.position.set(inletX + grown / 2, portY + grownHeight / 2);
     this.runLayer.addChild(produced);
     produced.mask = clip;
@@ -1418,23 +1637,29 @@ export class SchematicScene extends Container {
     await pause(SchematicScene.FOLD_SETTLE_MS);
 
     // 4 — back out of the inlet it went in by, and in at the outlet it came out
-    // of. Going back upstream is the run running the other way, and a still
-    // drawing has no way to say so but the rotation arrows.
-    const crossed = this._segmentsBetween(target.station.cell, source.station.cell);
+    // of. Going back upstream is the run running the other way, and the drums turn
+    // that way with it: `_spin` reads `direction` every tick, so reversing the
+    // arrows reverses the motion and there is nothing extra to keep in step.
     for (const { belt } of crossed) belt.setDirection(-SchematicScene.RUN_DIRECTION);
 
     await this._slideTo(produced, outletX - grown / 2, SchematicScene.FOLD_TRAVEL_MS);
 
     for (const { belt } of crossed) belt.setDirection(SchematicScene.RUN_DIRECTION);
 
-    // 5 — and back up the hopper it went down.
-    clip = this._unclip(produced, clip);
-    clip = this._clipAbove(produced, hopperY);
-    produced.position.set(rest.x, hopperY + grownHeight);
-    await tween(produced, { y: rest.y }, SchematicScene.FOLD_HOPPER_MS);
-
     this._unclip(produced, clip);
     produced.destroy({ children: true });
+
+    // The material is off the deck and back inside the `+`, so the stretch between
+    // them stops. The hopper leg below is inside a machine and carries nothing on
+    // the run.
+    for (const { belt } of crossed) belt.setTurning(false);
+
+    // 5 — and back up the hopper, **when the new count is one the throat can
+    // state.** When it is not, the material stays inside the machine it was just
+    // put back into and the plate takes the number instead — which is the same
+    // handoff `statesInBoxes` makes everywhere else, arrived at by motion. The
+    // result was still delivered visibly: a row of twelve was seen going back in.
+    await this._raiseHeldValue(holder, product, rest, hopperY);
 
     // Plate and boxes together — the machine now genuinely is `+6`. The real
     // operand comes back exactly where the parcel was standing, so the handover
@@ -1453,6 +1678,56 @@ export class SchematicScene extends Container {
       `→${target.operator}${product}`,
       { size: Ledger.SMALL_FONT_SIZE },
     );
+  }
+
+  // **A fold's hopper legs, which only play when the hopper has something to say.**
+  //
+  // Both are no-ops when the machine's block draws nothing — a `+12` or a `+½`
+  // states its number on its plate and stands nothing in its throat, so there is
+  // nothing above the lip to be seen going down and nothing that could arrive
+  // there. The material still travels; it travels through the pipe, which is the
+  // leg that is never skipped. See `_fold`.
+  //
+  // Down: the boxes the machine was holding, taken out of it as one parcel, then
+  // lowered until the top of the block is under the lip. They stand at the same
+  // place and are drawn the same way at the moment of handover, so nothing appears
+  // to change hands — the machine simply stops being the thing that owns them.
+  async _lowerHeldValue(holder, rest, hopperY) {
+    const height = holder.operand.blockHeight; // before the detach empties it
+    if (height === 0) return;
+
+    const parcel = new Container();
+    parcel.position.set(rest.x, rest.y);
+    this.runLayer.addChild(parcel);
+    holder.operand.detach(parcel);
+
+    const clip = this._clipAbove(parcel, hopperY);
+    await tween(parcel, { y: hopperY + height }, SchematicScene.FOLD_HOPPER_MS);
+
+    this._unclip(parcel, clip);
+    parcel.destroy({ children: true });
+  }
+
+  // Up: a fresh column rising out of the lip to stand where the old one did. It is
+  // built here rather than handed in because only this knows whether there is one
+  // to build, and `like` with no layout keeps it the machine's own column.
+  async _raiseHeldValue(holder, product, rest, hopperY) {
+    const column = holder.operand.like(product);
+    const height = column.blockHeight;
+
+    if (height === 0) {
+      column.destroy({ children: true });
+      return;
+    }
+
+    column.position.set(rest.x, hopperY + height);
+    this.runLayer.addChild(column);
+
+    const clip = this._clipAbove(column, hopperY);
+    await tween(column, { y: rest.y }, SchematicScene.FOLD_HOPPER_MS);
+
+    this._unclip(column, clip);
+    column.destroy({ children: true });
   }
 
   // Run and done. A spent machine fades and is never chosen again — what it did

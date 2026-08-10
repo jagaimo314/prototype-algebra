@@ -28,6 +28,26 @@
       cursor: pointer;
     }
     #controls button:hover { background: #2980b9; }
+    /* The specimen row's caption. The board itself carries almost no words; a
+       harness is not the board, and three machines that differ only in what is
+       stacked in their hoppers need saying which is which.
+
+       Nothing scales the stage on this page, so a CSS pixel is a stage pixel and
+       these line up with SPECIMENS by hand. Under the machines rather than over
+       them: the stacks grow upward, so above is the one place the labels could
+       not go. */
+    #specimens {
+      position: fixed;
+      top: 706px;
+      left: 300px;
+      display: flex;
+      gap: 124px;
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      color: #7f8c8d;
+      z-index: 1;
+    }
+    #specimens span { width: 96px; }
   </style>
 </head>
 <body>
@@ -35,6 +55,11 @@
     <button id="reset-addition">Reset Addition</button>
     <button id="reset-multiplication">Reset Multiplication</button>
     <button id="reset-variable">Reset Variable</button>
+  </div>
+  <div id="specimens">
+    <span>+3</span>
+    <span>&minus;3</span>
+    <span>+&minus;3</span>
   </div>
   <div id="app"></div>
   <script type="module" src="./animation-test.js"></script>

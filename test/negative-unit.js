@@ -303,8 +303,11 @@ async function runRig(rig) {
   const shown = cargo instanceof Consist ? config.cargo() : cargo;
 
   // Through `applyMachine` rather than straight to `applyMachineSubtraction`, so the
-  // rig exercises the operator dispatch as well as the sequence — and so the
-  // machine's own magazine empties with the window's, which is the wrapper's job.
+  // rig exercises the operator dispatch as well as the sequence — and so what the
+  // machine is holding is spent along with the window's gauge, which is the
+  // wrapper's job. A `−` holds its operand in its hopper now, so that means the
+  // stack **drains down the throat** here, between the cargo arriving and the
+  // bubble opening. See `MachineTile.drainLoad`.
   rig.produced = await applyMachine(shown, machineTile);
   if (gone()) return;
 

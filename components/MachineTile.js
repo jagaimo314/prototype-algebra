@@ -1,5 +1,6 @@
 import { Container, Rectangle } from 'pixi.js';
 import { Tile } from './Tile.js';
+import { HopperLoad } from './HopperLoad.js';
 import { MachineDrawing } from './MachineDrawing.js';
 import { Magazine } from './Magazine.js';
 import { Operand } from './Operand.js';
@@ -29,9 +30,23 @@ export class MachineTile extends Tile {
 
   static SPEND_DURATION_MS = 260;
 
-  // Where the operand block stands: centred over the tile, its base just clear of
-  // the machine's top edge, so the boxes read as sitting *in* the hopper's mouth.
+  // Where an `Operand` block stands: centred over the tile, its base just clear of
+  // the machine's top edge. A `HopperLoad` does not use this — it stands *on* the
+  // hopper's lip, at `hopperOffset()`, which is a place on the drawing rather than
+  // a clearance above it.
   static OPERAND_LIFT = 4;
+
+  // **Which operators load their operand into the hopper.** `+` and `−` hold a
+  // count of carriers and nothing else — `+3` is three boxes, whatever arrives —
+  // so the honest drawing of what they are holding is the boxes themselves,
+  // standing in the throat. See `HopperLoad`.
+  //
+  // `×` and `÷` are deliberately not in here. What a `×3` holds is not three
+  // boxes waiting to be added to the row; it is a factor, and stacking three
+  // units in its hopper would say the wrong thing about what it does with them.
+  // They keep what they had: an `Operand` block on the conveyor board, a
+  // `Magazine` on the harness that still asks for one.
+  static HOPPER_LOADED = new Set(['+', '−']);
 
   // **Whether the operand's boxes are drawn.** Off: the operator plate already
   // carries the number in type, so the boxes above the hopper say it a second
@@ -55,6 +70,12 @@ export class MachineTile extends Tile {
   // machine downstream. The conveyor board wants the operand; main.js and
   // animation-test.js still want the magazine.
   //
+  // **Neither is what a `+` or a `−` gets.** Those load their operand into the
+  // hopper as the carriers themselves — see `HOPPER_LOADED` and `HopperLoad` — and
+  // that is decided by the operator rather than by this flag, so it holds on every
+  // page whichever of the two a caller asked for. The flag still decides what a
+  // `×` or a `÷` shows.
+  //
   // `mounted: true` carries the body down to the belt's underside — see
   // MachineDrawing. It travels through the option bag alongside `legs` for the
   // same reason, and it is what makes `tileHeight` differ from `unitSize`.
@@ -66,6 +87,11 @@ export class MachineTile extends Tile {
     this.card = null;
 
     this._showsOperand = operand;
+
+    // Set for real in addMachineFunction, which is the first point an operator is
+    // known. `setNumber` reads it, and a machine with no function set has no plate
+    // to hand a number back to.
+    this._hopperLoaded = false;
   }
 
   // Where a carrier travels through this machine, measured down from the tile's
@@ -89,9 +115,18 @@ export class MachineTile extends Tile {
   }
 
   // ...and the hopper's, measured down from the tile's top edge. A fold sends the
-  // operand back down this way and brings it back up the same way.
+  // operand back down this way and brings it back up the same way, and a
+  // `HopperLoad` rests on it.
   static hopperOffset(size = MachineTile.SIZE) {
     return (MachineDrawing.hopperMouth() * size) / MachineDrawing.NOMINAL;
+  }
+
+  // How wide a box in the hopper is, at the size this machine is drawn. Same
+  // shape as the four above, and for the same reason: the load has to be the
+  // throat's own clear width, so the number is read off the drawing rather than
+  // chosen to look right at one size.
+  static hopperLoadBox(size = MachineTile.SIZE) {
+    return (MachineDrawing.hopperLoadWidth() * size) / MachineDrawing.NOMINAL;
   }
 
   // Two layers: a content layer for whatever Tile is passing through, then the
@@ -127,20 +162,42 @@ export class MachineTile extends Tile {
     // a held value. See `DivisionWindow` and `test/division-machine.html`.
     const countable = Number.isInteger(held);
 
+    // Which of the three drawings of a held value this machine gets. Decided once,
+    // here, because the plate and the drawing have to agree about who is stating
+    // the number — see `MachineFunction`'s `showNumber`.
+    const hopperLoaded = MachineTile.HOPPER_LOADED.has(machineFunction.operator);
+
     if (countable) {
       // The magazine's ten slots are a drawing limit — the tube only has the body's
-      // inner height to stand in. An operand has no such ceiling: it is a value,
-      // and a fold can push it past ten (`+3` under a `×4` is twelve). The boxes go
-      // short in that case rather than the machine refusing to exist, so only the
-      // magazine path enforces the cap.
-      const capped = this._showsOperand ? Infinity : MachineTile.MAX_CHARGES;
+      // inner height to stand in. An operand and a hopper load have no such
+      // ceiling: they are a value, and a fold can push one past ten (`+3` under a
+      // `×4` is twelve). The boxes go short in that case rather than the machine
+      // refusing to exist, so only the magazine path enforces the cap.
+      const capped = hopperLoaded || this._showsOperand ? Infinity : MachineTile.MAX_CHARGES;
 
-      if (held < 1 || held > capped) {
+      // **Only a hopper-loaded machine may hold a negative.** `+−3` is a real
+      // machine on this board — a plus over three negative boxes — because a
+      // negative is a kind of carrier and a hopper can be loaded with them. A
+      // magazine cannot be charged minus three times and a `×−3` is not a drawing
+      // anything has, so those still take the magnitude at face value and throw.
+      const magnitude = hopperLoaded ? Math.abs(held) : held;
+
+      if (magnitude < 1 || magnitude > capped) {
         throw new Error(`MachineTile can only draw 1 to ${capped} charges, got ${held}`);
       }
     } else if (!(held > 0)) {
       throw new Error(`A machine's held value must be positive, got ${held}`);
     }
+
+    // **The plate gives the number up only to a hopper that can actually state
+    // it.** The boxes say how many and of what, so a plate repeating the count
+    // makes the machine two statements of one number — but a hopper that draws
+    // nothing (a fraction, or more than `MAX_DRAWN`) would leave it *no*
+    // statement, which is worse. `statesInBoxes` is the single question both
+    // drawings are decided by, asked here and again in `setNumber`, so the two can
+    // never disagree about who is carrying the number.
+    this._hopperLoaded = hopperLoaded;
+    if (hopperLoaded) machineFunction.setShowsNumber(!HopperLoad.statesInBoxes(held));
 
     this.machineFunction = machineFunction;
 
@@ -152,6 +209,27 @@ export class MachineTile extends Tile {
     machineFunction.x = centre.x * ratio;
     machineFunction.y = centre.y * ratio;
     this.addChild(machineFunction);
+
+    // Standing **on** the hopper's lip rather than clear of the tile's top edge:
+    // it is material loaded into the mouth, so it rests where the mouth is. Both
+    // numbers come off the drawing, so the stack follows the hopper if the machine
+    // is ever redrawn or resized.
+    //
+    // Visible unconditionally — `SHOW_OPERAND` does not apply. That switch exists
+    // because the plate was already saying the number; here the plate has given
+    // the number up (when the boxes can state it), so hiding these would leave the
+    // machine saying nothing at all about what it holds.
+    //
+    // **Built even when it draws nothing** — a `+½` or a `+12` gets an empty block
+    // rather than none. It is what `_fold` reaches for, and a fold's target is
+    // always a `+` or a `−`, so `holder.operand` being null is a crash rather than
+    // a missing drawing. This is above the `countable` gate for that reason.
+    if (hopperLoaded) {
+      this.operand = new HopperLoad(held, { box: MachineTile.hopperLoadBox(this.unitSize) });
+      this.operand.position.set(this.unitSize / 2, MachineTile.hopperOffset(this.unitSize));
+      this.addChild(this.operand);
+      return;
+    }
 
     // Nothing countable to draw: no tube, no block, just the plate.
     if (!countable) return;
@@ -187,6 +265,14 @@ export class MachineTile extends Tile {
   setNumber(number) {
     this.machineFunction?.setNumber(number);
     this.operand?.setCount(number);
+
+    // **The plate takes the number back the moment the boxes stop being able to
+    // state it**, which is exactly when a fold makes this interesting: a `+3` under
+    // a `×4` is twelve, too many to stand in a throat, so the boxes go and the
+    // plate reads `+12`; a `+1` under a `÷2` is `+½`, which is not a box at all, so
+    // the plate reads `+½`. Same condition `addMachineFunction` gave the number up
+    // on, re-asked because the value has changed since.
+    if (this._hopperLoaded) this.machineFunction?.setShowsNumber(!HopperLoad.statesInBoxes(number));
   }
 
   // Spent: it has run and will not run again.
@@ -211,10 +297,32 @@ export class MachineTile extends Tile {
     });
   }
 
-  // A run spends everything the machine was loaded with, so once applyMachine
-  // has finished the tube stands empty — see applyMachine.js.
-  emptyMagazine() {
+  // **The hopper goes down the throat once the cargo is inside.** The moment is
+  // the same on both paths that have one — the run's, after the row has been fed
+  // in; the harness's, after the carrier has travelled to the machine's centre —
+  // because it is the same moment: the machine is holding both operands and
+  // nothing else is moving.
+  //
+  // Only a hopper load drains. A `Magazine` is a gauge of firings and empties as
+  // the window spends it; an `Operand` is emptied by `SchematicScene` at the step
+  // the new row is built out of it, which is a truer moment for that drawing than
+  // this one. Safe on a machine holding neither, so no caller has to ask which.
+  drainLoad() {
+    return this.operand instanceof HopperLoad ? this.operand.drain() : Promise.resolve();
+  }
+
+  // A run spends everything the machine was loaded with, so once applyMachine has
+  // finished the machine stands empty — see applyMachine.js.
+  //
+  // **Whichever of the three drawings it was carrying.** It was `emptyMagazine`
+  // while a tube was the only thing a run could spend; a hopper-loaded `+` has no
+  // tube and would otherwise finish a run still showing three boxes it has already
+  // given away. The `Operand` path is left alone deliberately: on the board
+  // `SchematicScene` empties that itself, at the exact step the new row is built
+  // out of it, which is a truer moment than "the wrapper has returned".
+  emptyLoad() {
     if (this.magazine) this.magazine.setCharges(0);
+    if (this.operand instanceof HopperLoad) this.operand.setCount(0);
   }
 
   // Hangs the tray card behind the machine, centred, as a child rather than a

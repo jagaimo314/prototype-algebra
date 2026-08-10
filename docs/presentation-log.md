@@ -130,6 +130,16 @@ key — is deprecated and no page draws it, so the paper had no key at all.
 
 ## 4. The machine's operand boxes are hidden
 
+> **Partly superseded for `+` and `−`.** Those two now load their operand into the hopper
+> as the carriers themselves (`HopperLoad`), and `SHOW_OPERAND` does not apply to that
+> drawing — it is always visible. The redundancy this entry was about is resolved the
+> other way round instead: the *plate* gives the number up (`MachineFunction`'s
+> `showNumber`) and the boxes state it, so the machine is still one statement rather than
+> two. **The cost below therefore now applies only to a fold whose target is a `×` or a
+> `÷`**, which the ordering rule (`FOLDABLE`) never produces — so on the current board the
+> fold is visible again. Everything under this heading still stands for `×` and `÷`
+> machines at rest, which draw an `Operand` and still hide it.
+
 **Changed:** `MachineTile.SHOW_OPERAND = false`, applied as
 `this.operand.visible = MachineTile.SHOW_OPERAND` where the block is built.
 

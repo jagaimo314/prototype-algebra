@@ -30,10 +30,21 @@ export class MachineFunction extends Container {
     return Boolean(MachineFunction.INVERSE[operator]);
   }
 
-  constructor({ operator, number }) {
+  // `showNumber: false` sets the plate with the **operator alone**. It is for a
+  // machine that states its held value some other way — a `+` or a `−` stands its
+  // operand in its hopper as boxes (see `HopperLoad`), and a plate repeating the
+  // count in type makes the machine two statements of one number. That redundancy
+  // is exactly what got the operand's boxes hidden in the first place; saying it
+  // once, in the material, is the other way out.
+  //
+  // `MachineTile.addMachineFunction` is what turns it off, because the decision
+  // belongs where the plate and the hopper are coordinated rather than at every
+  // call site that builds a machine.
+  constructor({ operator, number, showNumber = true }) {
     super();
     this.operator = operator;
     this.number = number;
+    this.showNumber = showNumber;
 
     this._text = new Text({
       text: '',
@@ -60,6 +71,15 @@ export class MachineFunction extends Container {
     this._relabel();
   }
 
+  // Whether the plate carries the number as well as the operator — see the
+  // constructor. Settable rather than fixed at construction because the caller
+  // that knows is `MachineTile`, and it is handed a `MachineFunction` already
+  // built.
+  setShowsNumber(show) {
+    this.showNumber = show;
+    this._relabel();
+  }
+
   // Turns the machine over into its inverse, keeping the number. Returns whether it could:
   // an operator with no entry in `INVERSE` is left exactly as it was rather than silently
   // becoming something else.
@@ -73,7 +93,9 @@ export class MachineFunction extends Container {
   }
 
   _relabel() {
-    const label = `${this.operator}${MachineFunction.GLYPHS[this.number] ?? this.number}`;
+    const label = this.showNumber
+      ? `${this.operator}${MachineFunction.GLYPHS[this.number] ?? this.number}`
+      : this.operator;
 
     this._text.text = label;
     this._text.style.fontSize =

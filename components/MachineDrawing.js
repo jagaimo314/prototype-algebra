@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { Crate } from './Crate.js';
 import { ConveyorBelt } from './ConveyorBelt.js';
+import { UnitTile } from './UnitTile.js';
 import { theme } from '../theme.js';
 
 // The machine, drawn as patent-style line art rather than a sprite: hopper,
@@ -75,6 +76,29 @@ export class MachineDrawing extends Container {
   // literal in the polygon because the run has to aim at it.
   static HOPPER_MOUTH_Y = 6;
 
+  // ...and how wide that mouth is. **Cut to a unit, exactly the way `PORT_HEIGHT`
+  // is cut to a crate** — a `+` or a `−` stands its held units *in* the throat
+  // (see `HopperLoad`), so the throat is one carrier wide and a box loaded into it
+  // fills it edge to edge. The mouth reads as fitting what goes into it rather
+  // than as an opening that happens to be near the right size.
+  //
+  // **Derived, not declared**, for the reason `PORT_HEIGHT` and `RUN_BASE` are:
+  // NOMINAL units are pixels only while a machine is drawn at NOMINAL size, and
+  // one standing in the run is drawn at `RUN_SIZE` — so authoring this at
+  // `UnitTile.SIZE` flat would come out three quarters of a unit wide. Scaling up
+  // by the reciprocal is what makes the fit survive either part being resized.
+  static HOPPER_MOUTH_WIDTH = (UnitTile.SIZE * this.NOMINAL) / this.RUN_SIZE;
+
+  // Centred on the machine, which is what the authored 48 always was.
+  static HOPPER_MOUTH_X = (this.NOMINAL - this.HOPPER_MOUTH_WIDTH) / 2;
+
+  // How far each hopper wall stands proud of the throat where it meets the body —
+  // the taper. Named out of the polygon's literals rather than left in them,
+  // because the throat now moves and the flare has to move with it or the funnel
+  // inverts. 8 is exactly what the authored numbers had (a 32-wide throat inside a
+  // 48-wide flare), so the taper is unchanged; only the opening grew.
+  static HOPPER_FLARE = 8;
+
   static BODY = { x: 28, y: 28, width: 72, height: 64 };
   static PLATE = { x: 44, y: 44, width: 37, height: 28 };
   static HATCH_WIDTH = 15;
@@ -108,6 +132,15 @@ export class MachineDrawing extends Container {
   // drop into the mouth rather than through the roof of the body.
   static hopperMouth() {
     return MachineDrawing.HOPPER_MOUTH_Y;
+  }
+
+  // How wide a block loaded into that mouth is, in NOMINAL units — **the throat
+  // itself**, with no inset. The mouth is cut to a unit, so a unit fills it: the
+  // load is the opening. `MachineTile.hopperLoadBox` scales it to the size the
+  // machine is actually drawn at, the way it does the port line and the two
+  // mouths, and comes back with exactly `UnitTile.SIZE`.
+  static hopperLoadWidth() {
+    return MachineDrawing.HOPPER_MOUTH_WIDTH;
   }
 
   // The inlet's open end, in NOMINAL units: the one place cargo can enter the
@@ -177,8 +210,21 @@ export class MachineDrawing extends Container {
     }
 
     // --- hopper ---
+    // The throat, then the taper out to the body. Every x here is measured off
+    // the mouth rather than written down, so widening the opening carries the
+    // walls with it — authored flat, the flare would stay where it was and the
+    // funnel would invert the moment the throat grew past 48.
     const mouth = MachineDrawing.HOPPER_MOUTH_Y;
-    const hopperPoints = [48, mouth, 80, mouth, 80, 12, 88, 28, 40, 28, 48, 12];
+    const { HOPPER_MOUTH_X: throat, HOPPER_MOUTH_WIDTH, HOPPER_FLARE } = MachineDrawing;
+    const far = throat + HOPPER_MOUTH_WIDTH;
+    const hopperPoints = [
+      throat, mouth,
+      far, mouth,
+      far, 12,
+      far + HOPPER_FLARE, 28,
+      throat - HOPPER_FLARE, 28,
+      throat, 12,
+    ];
     const hopper = new Graphics().poly(hopperPoints).fill(paper);
     hopper.poly(hopperPoints).stroke({ width: OUTLINE_WIDTH, color: ink, join: 'round' });
     this.addChild(hopper);

@@ -15,6 +15,12 @@ import { theme } from '../theme.js';
 // `createInput` decides what gets fed in, which is how the variable rig checks
 // that MultiplicationWindow's `new tile.constructor(...)` stamping preserves
 // the tile's class rather than quietly producing blanks.
+//
+// **The addition rig no longer carries a magazine.** A `+` or a `−` loads its
+// operand into its hopper as the carriers themselves — see `HopperLoad` — so the
+// `+3` below stands three units in its throat and its plate reads `+` alone. The
+// two `×` rigs are unchanged and still show a tube, which is what the magazine
+// path is now for.
 const RIGS = [
   {
     buttonId: 'reset-addition',
@@ -40,6 +46,34 @@ const RIGS = [
     y: 380,
     createInput: (stage) => new VariableTile(stage),
   },
+];
+
+// **The three hopper-loaded faces, standing still.** Nothing is fed into these
+// and nothing animates: they are here to be compared, because the whole of the
+// change is what a `+` or a `−` looks like at rest and two of the three cases
+// cannot be reached any other way — nothing else in the codebase builds a machine
+// holding a negative.
+//
+// **Below the rigs, not above them.** A box in the hopper is a full `UnitTile`
+// now that the throat is cut to one, so a stack of three stands 96px over the
+// machine — which is exactly the band a rig's machination bubble opens into. The
+// specimens went under instead, where nothing is drawn.
+//
+// Left to right they are the three the plate/hopper split has to keep apart:
+//
+//   `+3`   plus, over three positive boxes    — add three
+//   `−3`   minus, over three positive boxes   — take three away
+//   `+−3`  plus, over three *negative* boxes  — add three owed
+//
+// The last two compute the same thing and are not the same machine, which is the
+// point of drawing the operator and the operand in two different places. Note
+// that only the first two can actually *run*: a negative operand is a drawing for
+// now and nothing downstream — `precedence.js`, `applyOperator`, the request
+// format — has been taught the sign. See the rough edges in CLAUDE.md.
+const SPECIMENS = [
+  { operator: '+', number: 3, x: 300, y: 600 },
+  { operator: '−', number: 3, x: 520, y: 600 },
+  { operator: '+', number: -3, x: 740, y: 600 },
 ];
 
 const app = new Application();
@@ -93,9 +127,26 @@ function resetRig(config) {
   checkMachineAdjacency(rig.inputTile, new Set([rig.machineTile]));
 }
 
+// A machine and nothing else — no input, no adjacency check, so it never runs.
+function spawnSpecimen({ operator, number, x, y }) {
+  const machineTile = new MachineTile(app.stage);
+  machineTile.position.set(x, y);
+  app.stage.addChild(machineTile);
+  machineTile.addMachineFunction(new MachineFunction({ operator, number }));
+
+  // Nothing here is draggable: a specimen is a drawing to look at, and a machine
+  // that follows the cursor off the row it was laid out in is only in the way.
+  machineTile.eventMode = 'none';
+
+  return machineTile;
+}
+
 const rigsByButtonId = new Map();
 
 for (const config of RIGS) {
   document.getElementById(config.buttonId).addEventListener('click', () => resetRig(config));
   resetRig(config);
 }
+
+// Built once and never reset — there is nothing for a reset to undo.
+for (const specimen of SPECIMENS) spawnSpecimen(specimen);

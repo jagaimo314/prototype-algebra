@@ -101,8 +101,12 @@ export class MachinationsWindow extends Container {
     this.tileOnBelt = cargo;
 
     // Same rule as `MachineTile.addMachineFunction`: a gauge counts firings, and a held
-    // value that is not a count has none to show. A `÷½` bubble carries no magazine.
-    this.magazine = Number.isInteger(this.machineFunction?.number) ? this._buildMagazine() : null;
+    // value that is not a count has none to show. A `÷½` bubble carries no magazine —
+    // and neither does a `+−3`, because a tube cannot be charged minus three times. The
+    // lower bound is not defensive: a hopper-loaded machine may legitimately hold a
+    // negative, so this is now a case the board can actually reach.
+    const held = this.machineFunction?.number;
+    this.magazine = Number.isInteger(held) && held >= 1 ? this._buildMagazine() : null;
   }
 
   // ------------------------------------------------------------------- cargo

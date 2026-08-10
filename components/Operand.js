@@ -61,6 +61,32 @@ export class Operand extends Container {
     return Math.min(Math.max(0, count), Operand.MAX_DRAWN);
   }
 
+  // The same two measurements read off the live block. **A fold asks the object,
+  // not the class** — `HopperLoad` is the other drawing of a held value and its
+  // size is a property of the machine holding it, so no class constant could
+  // answer for both. The statics stay for a caller sizing a block it has not
+  // built.
+  get blockWidth() {
+    return Operand.blockWidth(this.count);
+  }
+
+  get blockHeight() {
+    return Operand.blockHeight(this.count);
+  }
+
+  // Another block of the same drawing. A fold destroys what went in and builds
+  // what comes back out, and it must not switch drawings in the middle of doing
+  // so — see `HopperLoad.like`.
+  //
+  // A `layout` option is accepted and **ignored**: this block has one layout, and
+  // the caller that passes one is `_fold` turning a `HopperLoad` flat to go down a
+  // pipe. A fold's target is always a `+` or a `−`, so it never reaches this — but
+  // an `Operand` silently coming back the wrong shape would be a bad way to find
+  // that out if `MachineTile.HOPPER_LOADED` ever changes.
+  like(count) {
+    return new Operand(count);
+  }
+
   // Rebuilt whole rather than reconciled: an operand changes at most once per
   // run, and a handful of rectangles is cheaper than tracking which box moved.
   setCount(count) {
