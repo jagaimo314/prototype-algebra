@@ -1,6 +1,6 @@
 import { Application, Rectangle } from 'pixi.js';
 import { SchematicScene } from '../scenes/SchematicScene.js';
-import { VariableTile } from '../components/VariableTile.js';
+import { VariableTile } from '../components/units/VariableTile.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 import { BOARD } from '../layout.js';

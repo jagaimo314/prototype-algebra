@@ -1,6 +1,6 @@
 import { Application } from 'pixi.js';
-import { VariableLegend } from '../components/VariableLegend.js';
-import { VariableTile } from '../components/VariableTile.js';
+import { VariableLegend } from '../components/schematics/VariableLegend.js';
+import { VariableTile } from '../components/units/VariableTile.js';
 import { convertVariable, CONVERT_MODE } from '../utils/convertVariable.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
 import { theme } from '../theme.js';

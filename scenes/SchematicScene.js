@@ -1,26 +1,26 @@
 import { Container, Graphics } from 'pixi.js';
-import { DraftingTable } from '../components/DraftingTable.js';
-import { Sheet } from '../components/Sheet.js';
-import { ConveyorBelt } from '../components/ConveyorBelt.js';
-import { Dropzone } from '../components/Dropzone.js';
-import { MachineCard } from '../components/MachineCard.js';
-import { MachineTile } from '../components/MachineTile.js';
-import { MachineFunction } from '../components/MachineFunction.js';
-import { MachinationsWindow } from '../components/MachinationsWindow.js';
-import { AdditionWindow } from '../components/AdditionWindow.js';
-import { DivisionWindow } from '../components/DivisionWindow.js';
-import { SubtractionWindow } from '../components/SubtractionWindow.js';
-import { Crate } from '../components/Crate.js';
-import { Consist } from '../components/Consist.js';
-import { DriveLever } from '../components/DriveLever.js';
-import { Ledger } from '../components/Ledger.js';
-import { Tally } from '../components/Tally.js';
+import { DraftingTable } from '../components/schematics/DraftingTable.js';
+import { Sheet } from '../components/schematics/Sheet.js';
+import { ConveyorBelt } from '../components/schematics/ConveyorBelt.js';
+import { Dropzone } from '../components/schematics/Dropzone.js';
+import { MachineCard } from '../components/schematics/MachineCard.js';
+import { MachineTile } from '../components/machine/MachineTile.js';
+import { MachineFunction } from '../components/machine/MachineFunction.js';
+import { MachinationsWindow } from '../components/machine/MachinationsWindow.js';
+import { AdditionWindow } from '../components/machine/AdditionWindow.js';
+import { DivisionWindow } from '../components/machine/DivisionWindow.js';
+import { SubtractionWindow } from '../components/machine/SubtractionWindow.js';
+import { Crate } from '../components/units/Crate.js';
+import { Consist } from '../components/schematics/Consist.js';
+import { DriveLever } from '../components/schematics/DriveLever.js';
+import { Ledger } from '../components/schematics/Ledger.js';
+import { Tally } from '../components/schematics/Tally.js';
 import { DebugButton } from '../components/DebugButton.js';
-import { VariableLegend } from '../components/VariableLegend.js';
-import { UnitTile } from '../components/UnitTile.js';
-import { VariableTile } from '../components/VariableTile.js';
-import { HopperLoad } from '../components/HopperLoad.js';
-import { SignalMast } from '../components/SignalMast.js';
+import { VariableLegend } from '../components/schematics/VariableLegend.js';
+import { UnitTile } from '../components/units/UnitTile.js';
+import { VariableTile } from '../components/units/VariableTile.js';
+import { HopperLoad } from '../components/machine/HopperLoad.js';
+import { SignalMast } from '../components/machine/SignalMast.js';
 import { tween } from '../utils/animate.js';
 import { openCarrier, retireCarrier, spendLegend } from '../utils/convertVariable.js';
 import { nextOperation, foldedNumber } from '../utils/precedence.js';
@@ -47,10 +47,10 @@ import {
 // one. What the player builds is the thing that runs.
 //
 // This is a **scene**, not a drawing: it composes components into a playable
-// view, which is the job game.js used to do at module scope. Two pages mount it
-// — game.html on its own, and booth.html as the drawing a customer's docket
-// opens — so nothing here may reach for a global to find the stage or decide
-// what the run was for. It is handed a request and it emits what happened.
+// view. Two pages mount it — game.html on its own, and booth.html as the drawing
+// a customer's docket opens — so nothing here may reach for a global to find the
+// stage or decide what the run was for. It is handed a request and it emits what
+// happened.
 //
 // Events:
 //   runcomplete      — the drive finished; payload is the final contents
@@ -93,8 +93,7 @@ export class SchematicScene extends Container {
   static RUN_DIRECTION = 1;
 
   // What the board plays when nobody hands it a request: the unknown going in,
-  // both operators on offer. This is what game.html has always shown, and it is
-  // here so that harness stays a two-line file.
+  // both operators on offer. It lives here so game.html stays a two-line file.
   static DEFAULT_REQUEST = {
     label: 'x',
     in: { crates: 1, units: 0 },
@@ -117,9 +116,8 @@ export class SchematicScene extends Container {
   // Off by default, and that is not a placeholder — the belt already shows the
   // work by what stands on it, and a bubble over every machine on a four-machine
   // run is a lot of interruption for a board whose whole argument is that the run
-  // is legible. `applyMachine` has had the same switch under the name
-  // `showMachinationWindow` since main.js; this is the conveyor's own, because
-  // the conveyor does not go through `applyMachine`.
+  // is legible. `applyMachine` carries the same switch as `showMachinationWindow`;
+  // this is the conveyor's own, because the conveyor does not go through it.
   // `cells` overrides how long the run is. It is normally derived — the full
   // nine, or seven when something is standing in the sheet's right-hand column —
   // because the board's length is a property of the board and not of the request
@@ -188,11 +186,11 @@ export class SchematicScene extends Container {
     // puts it at cell 3, which is the belt's own midpoint.
     //
     // **Every station is built; how many are *offered* is a property of the
-    // request.** It used to be sliced away here, which made the count a fact
-    // about the board and fixed for its lifetime — and a booth that cycles
-    // through lessons needs one request asking for a single operator and the
-    // next asking for an order, on the same board. So this is only the default
-    // for a request that does not say, and `load` is what actually decides.
+    // request.** Capping the list here instead would make the count a fact about
+    // the board and fix it for the board's lifetime — and a booth cycling through
+    // lessons needs one request asking for a single operator and the next asking
+    // for an order, on the same board. So this is only the default for a request
+    // that does not say, and `load` is what actually decides.
     this._defaultStations = stations;
 
     this.exitCell = this.cells - 1;
@@ -266,10 +264,10 @@ export class SchematicScene extends Container {
   // upstream is genuinely running the other way. A single belt has one direction
   // and one drive; segments have one each.
   //
-  // But an *empty* station is not a break. Breaking there left a 52px hole in the
-  // run with a dashed outline hanging over it, which reads as damage rather than
-  // as a place something goes. So the conveyor runs straight through every open
-  // cell, and the drawing is rebuilt the moment a machine lands in one.
+  // But an *empty* station is not a break. Breaking there would leave a 52px hole
+  // in the run with a dashed outline hanging over it, which reads as damage rather
+  // than as a place something goes. So the conveyor runs straight through every
+  // open cell, and the drawing is rebuilt the moment a machine lands in one.
   //
   // What makes that free is the arithmetic `SEAM_GAP` was chosen for: a belt of
   // n cells standing at `BELT.x + from * pitch` puts its own `cellCentre(i)` at
@@ -298,23 +296,21 @@ export class SchematicScene extends Container {
     //   runLayer      the machines.
     //
     // **A machine hides the cargo inside it by being drawn on top of it**, which is
-    // what `MachineDrawing`'s paper-coloured fills have always been for. Between
-    // them the body, the hopper and the two port stubs are opaque across exactly
-    // `inletMouth()` to `outletMouth()` in the band a carrier travels — so the
-    // occlusion begins and ends precisely at the mouths, which is the same edge
-    // `_clipConsistLeftOf` cuts on, arrived at by construction instead of by
-    // arithmetic.
+    // what `MachineDrawing`'s paper-coloured fills are for. Between them the body,
+    // the hopper and the two port stubs are opaque across exactly `inletMouth()` to
+    // `outletMouth()` in the band a carrier travels — so the occlusion begins and
+    // ends precisely at the mouths, the same edge `_clipConsistLeftOf` cuts on,
+    // arrived at by construction instead of by arithmetic.
     //
-    // That is worth the reordering because **the clips only cover the machine the
-    // row is being fed into.** A row travelling on from a spent machine, or lying
-    // across one it has not reached, was drawn straight over the front of it — and
-    // a spent machine is still fully opaque (`MachineTile.spend` clears what it was
-    // carrying and dims nothing), so it has every right to hide what is inside it.
-    // Now every machine does, always, whether or not it is the one working.
+    // **Layering is what makes every machine hide what is inside it, always** —
+    // whether or not it is the one working. A spent machine is fully opaque
+    // (`MachineTile.spend` clears what it was carrying and dims nothing), so a row
+    // travelling on past one, or lying across one it has not reached, goes behind
+    // it like any other.
     //
-    // The clips stay. They do a job layering cannot: they hide the part of a row
-    // that is *wider than the machine* and would otherwise stick out of the far
-    // side while it is still being fed into the near one.
+    // The clips do a job layering cannot: they hide the part of a row that is
+    // *wider than the machine* and would otherwise stick out of the far side while
+    // it is still being fed into the near one.
     this.beltLayer = new Container();
     this.stationLayer = new Container();
     this._cargoLayer = new Container();
@@ -544,15 +540,14 @@ export class SchematicScene extends Container {
   // rather than in a sentence about carriers: one variable carrier, an equals
   // sign, and the five it stands for.
   //
-  // This is the sheet's *key*, which is the band's job — and it replaces the
-  // work order that used to sit here restating the customer's target. The two
-  // cannot share the margin, and between "what you are aiming at" and "what the
-  // thing on the belt is worth", only the second is unavailable anywhere else:
-  // the customer is still holding the request up at the window.
+  // This is the sheet's *key*, which is the band's job. Only one thing fits in
+  // this margin, and between "what you are aiming at" and "what the thing on the
+  // belt is worth", only the second is unavailable anywhere else — the customer is
+  // still holding the request up at the window.
   //
-  // Right-aligned off its own measured row rather than a typed-in x, because
-  // the row's length depends on the `=` glyph's metrics. It runs into the corner
-  // the drawing pin used to hold, which is now free.
+  // Right-aligned off its own measured row rather than a typed-in x, because the
+  // row's length depends on the `=` glyph's metrics.
+  //
   // **Rebuilt for every request, not built once.** Two reasons, and either alone
   // would be enough: what an unknown is worth is the request's to say, and a
   // legend that has been *spent* stays spent — `compact()` is one-way, so a
@@ -596,12 +591,12 @@ export class SchematicScene extends Container {
 
   // The way out, when there is somewhere to go back to.
   //
-  // **It is a labelled button on the table, not a control on the drawing.** The
-  // pin that used to do this sat in the sheet's top-right corner and read as
-  // part of the apparatus — which is what a board carrying no words is supposed
-  // to achieve, but it also put a way of leaving *inside* the thing you are
-  // working on, in the corner the variable legend now wants. Moving it off the
-  // paper says what it is: this one is tooling, and tooling is allowed a word.
+  // **It is a labelled button on the table, not a control on the drawing.** A
+  // wordless control in the sheet's corner would read as part of the apparatus,
+  // which is what a board carrying no words is supposed to achieve — but it would
+  // also put a way of leaving *inside* the thing you are working on, in the corner
+  // the variable legend wants. Off the paper it says what it is: this one is
+  // tooling, and tooling is allowed a word.
   //
   // Added to the scene rather than the sheet, so it stays on the table and does
   // not travel with the paper the way the legend and the lever do.
@@ -692,9 +687,9 @@ export class SchematicScene extends Container {
   //
   // **It gates the lever rather than refusing the run**, so the board says it with
   // a mechanism instead of a message: an unloaded run has nothing to drive, the
-  // handle does not move, and the cursor stops offering. `DriveLever.enabled`
-  // already existed for exactly this. It has no distinct *drawing* yet, which is
-  // the thing to watch when playing it — see the rough edges.
+  // handle does not move, and the cursor stops offering. A disabled lever has no
+  // distinct *drawing*, which is the thing to watch when playing it — see the
+  // rough edges.
   get _chainReady() {
     if (!this._request?.requiresFilledStations) return true;
     return this.stations.every((station) => !station.offered || station.machine);
@@ -911,11 +906,11 @@ export class SchematicScene extends Container {
 
   // -------------------------------------------------------------- the run
   //
-  // Throwing the lever starts the drive — but **the belt is no longer the
-  // sequence.** It is a written expression: the consist standing in the first
-  // cell is the leading operand, and each machine is an operator holding its own
-  // operand. So operations happen in precedence order, and `1 + 3 × 2` multiplies
-  // before it adds, the way it would on paper.
+  // Throwing the lever starts the drive — but **the belt is not the sequence.**
+  // It is a written expression: the consist standing in the first cell is the
+  // leading operand, and each machine is an operator holding its own operand. So
+  // operations happen in precedence order, and `1 + 3 × 2` multiplies before it
+  // adds, the way it would on paper.
   //
   // The ordering rule itself is in utils/precedence.js, with nothing Pixi in it.
   // What is left here is the choreography for the two things it can ask for.
@@ -963,10 +958,10 @@ export class SchematicScene extends Container {
     }
 
     // Out the far end, whatever happened on the way — and through the wall, if
-    // there is one to go through. **This is the run-out**, and it is the only one:
-    // a machine's turn no longer sends the row on to the next machine, because the
-    // next machine's own turn has to be able to announce itself *before* the cargo
-    // travels to it. See the end of `_applyToConsist`.
+    // there is one to go through. **This is the only run-out.** A machine's turn
+    // does not send the row on to the next machine, because that machine has to be
+    // able to announce itself *before* the cargo travels to it. See the end of
+    // `_applyToConsist`.
     //
     // The stretch carrying it turns for the whole of it, discharge included, found
     // by the same rule that finds the stretch feeding a machine — the wall is
@@ -1023,8 +1018,8 @@ export class SchematicScene extends Container {
 
   // **A machine acting on the running collection — one turn of the run.**
   //
-  // The row does not sail across the machine's face any more. It goes *in*, and
-  // before it does, the machine says it is the one about to take it:
+  // The row does not sail across the machine's face. It goes *in*, and before it
+  // does, the machine says it is the one about to take it:
   //
   //   1. the mast comes up, and sends three pulses — *my turn*
   //   2. the feeding deck starts, the row comes up to the inlet and goes through
@@ -1042,9 +1037,9 @@ export class SchematicScene extends Container {
   // the claim rather than pacing. Precedence is settled before any cargo travels —
   // in `1 + 3 × 2` the `×` binds before the consist has moved at all — so the only
   // honest way to say which machine chose itself is into a still drawing.
-  // The chain used to be passed in, to work out where the row went next. It no
-  // longer goes anywhere next — see the end of this method — so a turn only needs
-  // the link whose turn it is.
+  //
+  // A turn needs only the link whose turn it is: the row goes nowhere afterwards,
+  // so there is nothing to look up in the rest of the chain.
   async _applyToConsist(link) {
     const station = link.station;
     const machine = station.machine;
@@ -1058,7 +1053,7 @@ export class SchematicScene extends Container {
     // 2 — the work. Three things start together and that is what says they are one
     // event: the stretch feeding this machine starts running, the row travels up
     // to the pipe and through it, and the mast stands down over the top of it. The
-    // mast is much the shortest of the three, which is right — it was the claim,
+    // mast is much the shortest of the three, which is right — it is the claim,
     // not the work.
     //
     // The approach and the feed are two moves rather than one: arriving at a
@@ -1102,18 +1097,14 @@ export class SchematicScene extends Container {
     await this._spend(link);
     this._recordCarried(station);
 
-    // **And the turn ends there — the row is not run on.** It used to be sent up to
-    // the next machine's mouth from here, which was harmless while nothing on the
-    // board announced itself and is fatal now: the next machine would make its
-    // claim over a row already standing at its pipe, and its step 2 would have
-    // nothing left to move. **The approach belongs to the machine being
-    // approached**, so the row stays where the outlet put it until that machine has
-    // said its piece.
+    // **And the turn ends there — the row is not run on.** Sending it up to the
+    // next machine's mouth from here would leave that machine making its claim over
+    // a row already standing at its pipe, with nothing left for its step 2 to move.
+    // **The approach belongs to the machine being approached**, so the row stays
+    // where the outlet put it until that machine has said its piece.
     //
-    // Nothing is lost by dropping it. `runDrive` runs the row out to the exit once
-    // the whole chain is spent, which is the only case this ever had to cover on
-    // its own — and `_nextStopX`, which used to work out which of the two it was,
-    // is gone with it.
+    // The one case that needs no approaching machine — running out to the exit
+    // once the whole chain is spent — is `runDrive`'s.
   }
 
   // **The end of the run, as a station.** `_feedSegments` only ever asks a station
@@ -1185,9 +1176,7 @@ export class SchematicScene extends Container {
     // **The invariant is that the leading member stands at the entrance** — its
     // leading edge on the pipe's mouth, whatever kind it is — established by the
     // approach above and restored by every turn below. The restoring move is
-    // still exactly one box, because every member is one box wide: what the
-    // entrance is measured *from* changed, what a turn of the run is worth did
-    // not.
+    // exactly one box, because every member is one box wide.
     //
     // **The belt never carries anything into the pipe.** It brings a member up
     // to that line and stops; the crossing is something a box does on its own,
@@ -1259,9 +1248,9 @@ export class SchematicScene extends Container {
   // the rule would stage its units already touching it, with nothing to be seen
   // crossing — they would read as vanishing on the spot rather than travelling
   // anywhere. Held off at the mouth, every unit it gives up gets the same full
-  // approach and passage the run gives anything else. Nothing here is masked:
-  // the crate and its units are ordinary members of the sheet like anything else
-  // briefly parked there between hops, not cargo shown through a mouth.
+  // approach and passage the run gives anything else. Nothing here is masked: the
+  // crate and its units are parked in `_cargoLayer` the same brief way anything
+  // else is between hops, not cargo shown through a mouth.
   async _openAtWall() {
     const boreX = this.tally.boreX;
 
@@ -1355,11 +1344,11 @@ export class SchematicScene extends Container {
   // its masked exit lane, for the same reason: a mask is the only way to say that
   // the pipe is the *only* place cargo can appear.
   //
-  // Masking the consist rather than reparenting it is still the right call: the
-  // row has to stay in one container to be laid out and slid as one, and the clip
-  // edge is a place on the *sheet* rather than a place in the tree. Reparenting
-  // into a `MachineTile`'s `contentLayer`, which is what `machineAdjacency.js`
-  // does to a single tile, has never been available to a whole row.
+  // **Masked rather than reparented**: the row has to stay in one container to be
+  // laid out and slid as one, and the clip's edge is a place on the *sheet* rather
+  // than a place in the tree. Reparenting into a `MachineTile`'s `contentLayer` —
+  // what `machineAdjacency.js` does to a single tile — is not available to a whole
+  // row.
   _clipConsistLeftOf(x) {
     this._clipConsist(x - SchematicScene.CLIP_SPAN, x);
   }
@@ -1465,12 +1454,12 @@ export class SchematicScene extends Container {
 
   // The machine thinking, for a board that wants the work shown as well as done.
   //
-  // **`+` plays its own machinery now; `×` is still the base bubble's three
+  // **`+` plays its own machinery; `×` falls through to the base bubble's three
   // dots.** `AdditionWindow` takes a `Consist`, which is what the run carries;
-  // `MultiplicationWindow` still needs a single `Tile`, because stamping a copy
-  // means matching the input's own class and a row has no constructor to match.
-  // See the rough edges — that half is the open work, and this is the seam it
-  // lands in: the flag, the timing and the place in the sequence are settled.
+  // `MultiplicationWindow` needs a single `Tile`, because stamping a copy means
+  // matching the input's own class and a row has no constructor to match. See the
+  // rough edges — that half is the open work, and this is the seam it lands in:
+  // the flag, the timing and the place in the sequence are settled.
   async _showMachinations(machine) {
     // runLayer sits at the sheet's own origin, so a machine's position needs no
     // conversion to hang a bubble over it. Added to the sheet rather than the
@@ -1490,7 +1479,7 @@ export class SchematicScene extends Container {
 
   // **The row in the bubble is a copy, and it has to be.** The run's own cargo
   // is inside the machine and masked — the scene puts it back on the deck itself
-  // at step 4, after applying the operator — so handing it to a window would mean
+  // at step 5, after applying the operator — so handing it to a window would mean
   // lending out the one thing the run is holding, and taking it back mid-flight.
   // What goes in instead is a `Consist` loaded with the same contents, built to
   // be looked at and destroyed with the bubble. That is also why `AdditionWindow`
@@ -1522,17 +1511,17 @@ export class SchematicScene extends Container {
   // the `×`, are multiplied, and go back. `1 + 3 × 2` leaves a machine reading
   // `+6` standing where `+3` was, and the consist never moved.
   //
-  // This is the whole reason an operand had to become a collection of boxes
-  // rather than a number on a plate. You cannot extract three of a numeral.
+  // This is the whole reason an operand is a collection of boxes rather than a
+  // number on a plate. You cannot extract three of a numeral.
   // **The boxes travel through the machines, not over them.**
   //
   // The operand is a physical thing the `+` is holding, so moving it has to look
   // like moving it: down its own hopper, out of its outlet, along the process
   // line, in at the `×`'s inlet — and back the same way, in reverse, once the
-  // multiplier has had it. Six legs, and each one is a mask away from a straight
-  // line between two anchors, which is what this used to be.
+  // multiplier has had it. Six legs, each one a mask away from a straight line
+  // between two anchors.
   //
-  // **The material is visible across the pipe whatever the machine was showing.**
+  // **The material is visible across the pipe whatever the machine is showing.**
   // A `+` states its operand in its hopper only while the count is one a throat can
   // hold (`HopperLoad.statesInBoxes`); past that it hands the number to its plate
   // and stands nothing in its mouth. That is a fair thing for a machine at rest to
@@ -1566,9 +1555,9 @@ export class SchematicScene extends Container {
     const inletX = this._inletX(source.station);
     const portY = this._portY(target.station);
 
-    // The stretch the material crosses. Hoisted, because it is now both the run
-    // that has to be seen turning while the boxes are on it and the run that has to
-    // be seen reversed while they come back.
+    // The stretch the material crosses — both the run that has to be seen turning
+    // while the boxes are on it and the run that has to be seen reversed while they
+    // come back, so it is worked out once here.
     const crossed = this._segmentsBetween(target.station.cell, source.station.cell);
 
     // 0 — **the `×` announces itself, and this is the case that most needs it.** A
@@ -1656,14 +1645,14 @@ export class SchematicScene extends Container {
 
     // 5 — and back up the hopper, **when the new count is one the throat can
     // state.** When it is not, the material stays inside the machine it was just
-    // put back into and the plate takes the number instead — which is the same
-    // handoff `statesInBoxes` makes everywhere else, arrived at by motion. The
-    // result was still delivered visibly: a row of twelve was seen going back in.
+    // put back into and the plate takes the number instead — the same handoff
+    // `statesInBoxes` makes everywhere else, arrived at by motion. The result is
+    // delivered visibly either way: a row of twelve is seen going back in.
     await this._raiseHeldValue(holder, product, rest, hopperY);
 
-    // Plate and boxes together — the machine now genuinely is `+6`. The real
-    // operand comes back exactly where the parcel was standing, so the handover
-    // is a swap of identical drawings in place.
+    // Plate and boxes together — the machine genuinely is `+6` from here on. The
+    // real operand comes back exactly where the parcel was standing, so the
+    // handover is a swap of identical drawings in place.
     holder.setNumber(product);
     target.number = product;
 
@@ -1730,8 +1719,10 @@ export class SchematicScene extends Container {
     column.destroy({ children: true });
   }
 
-  // Run and done. A spent machine fades and is never chosen again — what it did
-  // is part of the expression, so it stays on the drawing rather than leaving.
+  // Run and done, and never chosen again. **The machine itself does not fade** —
+  // `MachineTile.spend` leaves it fully opaque and empties what it was carrying,
+  // because what it did is still part of the expression and a dimmed machine would
+  // read as absent or disabled instead.
   async _spend(link) {
     link.spent = true;
     await link.station.machine.spend();
@@ -1749,11 +1740,12 @@ export class SchematicScene extends Container {
 
 // ------------------------------------------------------- the placement rule
 //
-// A machine's port line always sits at half its own height, and a crate's centre
-// always sits at half its own height above the deck. So standing a machine in a
-// cell is one subtraction, and its inlet lands on the crate's centreline by
-// construction — no per-machine offset, and it still holds if either part is
-// ever resized.
+// A machine's port line always sits at half its own **width** — `PORT_Y` is the
+// midpoint of the NOMINAL box and the box is authored square, so this holds for a
+// mounted machine too, which is taller than it is wide. A crate's centre always
+// sits at half its own height above the deck. So standing a machine in a cell is
+// one subtraction, and its inlet lands on the crate's centreline by construction —
+// no per-machine offset, and it still holds if either part is ever resized.
 //
 // Everything below the machine's body ends up under the deck, which is why a
 // belt-mounted machine is drawn without its legs: they would stand inside the

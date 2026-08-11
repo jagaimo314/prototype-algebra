@@ -1,8 +1,8 @@
 import { Application, Container } from 'pixi.js';
-import { MachineTile } from '../components/MachineTile.js';
-import { MachineFunction } from '../components/MachineFunction.js';
-import { ValueTile } from '../components/ValueTile.js';
-import { VariableTile } from '../components/VariableTile.js';
+import { MachineTile } from '../components/machine/MachineTile.js';
+import { MachineFunction } from '../components/machine/MachineFunction.js';
+import { ValueTile } from '../components/units/ValueTile.js';
+import { VariableTile } from '../components/units/VariableTile.js';
 import { checkMachineAdjacency } from '../utils/machineAdjacency.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
 import { theme } from '../theme.js';

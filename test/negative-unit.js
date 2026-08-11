@@ -1,9 +1,9 @@
 import { Application, Container, Graphics } from 'pixi.js';
-import { Consist } from '../components/Consist.js';
-import { MachineFunction } from '../components/MachineFunction.js';
-import { MachineTile } from '../components/MachineTile.js';
-import { NegativeUnitTile } from '../components/NegativeUnitTile.js';
-import { UnitTile } from '../components/UnitTile.js';
+import { Consist } from '../components/schematics/Consist.js';
+import { MachineFunction } from '../components/machine/MachineFunction.js';
+import { MachineTile } from '../components/machine/MachineTile.js';
+import { NegativeUnitTile } from '../components/units/NegativeUnitTile.js';
+import { UnitTile } from '../components/units/UnitTile.js';
 import { applyMachine } from '../utils/applyMachine.js';
 import { tween } from '../utils/animate.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';

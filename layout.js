@@ -1,4 +1,4 @@
-import { MachineTile } from './components/MachineTile.js';
+import { MachineTile } from './components/machine/MachineTile.js';
 
 // Every position in the game is expressed against a fixed logical board of this
 // size. main.js scales the whole stage to fit the window rather than reflowing,
@@ -134,7 +134,7 @@ export const RETURN = { x: 1122, y: 284, width: 120, height: 40 };
 // **Deprecated: nothing builds a SheetPin any more.** The pin used to be the way
 // out of the schematic, in the sheet's own top-right corner inside the ruled
 // border — see RETURN above for what replaced it, and the top margin, which the
-// variable legend now occupies. Kept because `components/SheetPin.js` is still
+// variable legend now occupies. Kept because `components/schematics/SheetPin.js` is still
 // in the tree and anyone putting it back would want the position.
 //
 // The drawing pin that closes the schematic, in the sheet's own top-right

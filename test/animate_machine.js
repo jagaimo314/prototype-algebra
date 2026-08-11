@@ -1,10 +1,10 @@
 import { Application, Container, Graphics } from 'pixi.js';
-import { ConveyorBelt } from '../components/ConveyorBelt.js';
-import { Consist } from '../components/Consist.js';
-import { Crate } from '../components/Crate.js';
-import { MachineFunction } from '../components/MachineFunction.js';
-import { MachineTile } from '../components/MachineTile.js';
-import { SignalMast } from '../components/SignalMast.js';
+import { ConveyorBelt } from '../components/schematics/ConveyorBelt.js';
+import { Consist } from '../components/schematics/Consist.js';
+import { Crate } from '../components/units/Crate.js';
+import { MachineFunction } from '../components/machine/MachineFunction.js';
+import { MachineTile } from '../components/machine/MachineTile.js';
+import { SignalMast } from '../components/machine/SignalMast.js';
 import { tween } from '../utils/animate.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
 import { theme } from '../theme.js';

@@ -1,9 +1,9 @@
 import { Container } from 'pixi.js';
-import { Booth } from '../components/Booth.js';
-import { Desk } from '../components/Desk.js';
-import { Customer } from '../components/Customer.js';
-import { Docket } from '../components/Docket.js';
-import { RequestBubble } from '../components/RequestBubble.js';
+import { Booth } from '../components/booth/Booth.js';
+import { Desk } from '../components/booth/Desk.js';
+import { Customer } from '../components/booth/Customer.js';
+import { Docket } from '../components/booth/Docket.js';
+import { RequestBubble } from '../components/booth/RequestBubble.js';
 import { tween } from '../utils/animate.js';
 import { theme } from '../theme.js';
 import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, BUBBLE } from '../layout.js';

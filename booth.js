@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 import { CounterScene } from './scenes/CounterScene.js';
 import { SchematicScene } from './scenes/SchematicScene.js';
-import { Docket } from './components/Docket.js';
+import { Docket } from './components/booth/Docket.js';
 import { isSatisfied } from './utils/request.js';
 import { REQUESTS } from './requests.js';
 import { tween } from './utils/animate.js';

@@ -1,6 +1,6 @@
 import { Graphics } from 'pixi.js';
-import { Crate } from '../components/Crate.js';
-import { UnitTile } from '../components/UnitTile.js';
+import { Crate } from '../components/units/Crate.js';
+import { UnitTile } from '../components/units/UnitTile.js';
 import { tween } from './animate.js';
 import { theme } from '../theme.js';
 
