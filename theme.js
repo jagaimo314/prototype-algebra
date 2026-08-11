@@ -15,13 +15,43 @@
 // sheet changes stock when the palette switches; the room the sheet is lying in
 // does not. Same keys, same numbers, on purpose — the palettes have to share one
 // shape or the one-line switch at the bottom of this file stops working.
+// **Warm and mid-toned, not cool and dark.** These were a blue-grey slate, which
+// was the right room to be in while the window was a hole onto one flat value of
+// night — the only thing behind the glass was an absence, so the interior carried
+// the whole picture and carried it dark. `Background` put a lit beige office back
+// there, and a cold near-black wall around a warm lit opening read as two
+// unrelated pictures rather than as one room seen from another. So the wall took
+// the brown out of what is through the window and came up about a third of a stop
+// with it.
+//
+// **It is still clearly darker than what is through the glass**, and that has to
+// stay true: the window is the bright thing in this room, and the docket lying on
+// the desk has to be the brightest thing of all — it is paper, and paper is what
+// the player picks up.
+// **Taupe, and the word is doing work.** The first warm pass was a plain brown
+// and read as one — a wooden room rather than a lit one. These are that brown
+// with **half the saturation taken out and the luminance held exactly**, which
+// is the definition of the colour: grey-brown, committed to neither. Each value
+// is the literal midpoint between the brown it was and the neutral grey of the
+// same weight, so the room got no lighter and no darker when it lost the wood.
+//
+// If these are ever retuned, retune them the same way — move the *lightness*
+// deliberately and let saturation follow, rather than the other way round. The
+// two orderings below are what the room is for; the hue is only how it feels.
 const ROOM = {
-  room: 0x3b4149, // the wall you are inside
-  roomShadow: 0x272c32, // the reveal of the window opening
-  roomLight: 0x565d67, // the lit face of the sill and the desk
-  roomDeep: 0x22262c, // the desk's front, out of the light
+  room: 0x5f5851, // the wall you are inside
+  roomShadow: 0x413c37, // the reveal of the window opening
+  roomLight: 0x837a71, // the lit face of the sill and the desk
+  roomDeep: 0x383430, // the desk's front, out of the light
 
-  outside: 0x0f1216, // whatever is beyond the glass
+  outside: 0x0f1216, // the backstop under `Background`'s image
+
+  // **DEPRECATED (candidate).** The pane's tint, and nothing reads it any more:
+  // `Booth.GLASS_ALPHA` is 0. It was a half-opaque wash over the opening, which
+  // worked while what was behind it was one flat value of night — it gave the
+  // hole a surface. There is a lit room back there now and the wash only muddies
+  // it. Kept because the pane is a real thing in this room and something may
+  // still want to say so; if nothing does, this goes with `Booth._drawGlass`.
   glass: 0x2b333b,
 
   // The customer, until the art pass. **Lighter than `outside`, not darker.**

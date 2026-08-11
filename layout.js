@@ -1,13 +1,16 @@
 import { MachineTile } from './components/machine/MachineTile.js';
+import { Monitor } from './components/booth/Monitor.js';
 
 // Every position in the game is expressed against a fixed logical board of this
 // size. main.js scales the whole stage to fit the window rather than reflowing,
 // so these numbers never change at runtime.
 //
-// This file is otherwise plain data, and the one import above is deliberate: the
-// conveyor's cell pitch **is** a machine's width, and writing 96 here instead
-// would be two literals that have to be kept in step by hand. Nothing it pulls
-// in imports this file back, so the dependency runs one way only.
+// This file is otherwise plain data, and the two imports above are deliberate,
+// both for the same reason: a number here would be a copy of a number there,
+// kept in step by hand. The conveyor's cell pitch **is** a machine's width, and
+// where the monitor's casing sits inside its own image file is a fact only that
+// file knows. Neither module imports this one back, so the dependency runs one
+// way only.
 export const BOARD = { width: 1280, height: 800 };
 
 export const GRID_UNIT_SIZE = 32;
@@ -149,19 +152,34 @@ export const PIN = { x: 962, y: 30 };
 // is not on the paper.
 
 // The service window. The wall runs the full board; this is the hole in it.
+//
+// **The head is fixed and the sill is what moves.** `Background` hangs its image
+// from the window's top centre and everything in the opening stands on a floor
+// below the sill, so raising `windowHeight` shows more of the room and more of
+// the person without moving anything: it was 330 and the extra 50 is all taken
+// off the bottom. There is room for it — the sill lands at 436 and its lip at
+// 451, still clear of the desk at 470 — and the wall still crops the customer
+// above the cut edge of their own artwork, which is what it is there for.
 export const BOOTH = {
   windowX: 300,
   windowY: 56,
   windowWidth: 680,
-  windowHeight: 330,
+  windowHeight: 380,
   sillDepth: 20, // the ledge below the opening, catching the light
   frameWidth: 14,
 };
 
-// The desk, in the foreground. `y` is its top surface; it runs to the bottom of
-// the board from there, so there is no ground line — nothing on this board has
-// one.
-export const DESK = { y: 470, lipDepth: 26 };
+// The desk, in the foreground. `y` is where its surface meets the wall; it runs
+// to the bottom of the board from there, so there is no ground line — nothing on
+// this board has one.
+//
+// **`surfaceDepth` has to clear everything lying on the desk.** It is the depth
+// of the surface itself, and the front face is whatever is left below it — so at
+// 290 the surface runs 470–760 and the front is the last 40px. The docket is the
+// binding constraint: it sits at 571 and is 128 tall, so it ends at 699 and the
+// near edge is 61px in front of it. **Move the docket and this moves with it** —
+// a docket hanging over the edge is exactly the bug the old 26px lip had.
+export const DESK = { y: 470, surfaceDepth: 290 };
 
 // Where the docket lies when nobody is holding it: squarely in the middle of the
 // desk, since it is the only thing on it and the only thing to touch. Top-left,
@@ -170,9 +188,39 @@ export const DESK = { y: 470, lipDepth: 26 };
 export const DOCKET = { x: 576, y: 571 };
 
 // The customer, standing at the glass. `floorY` is below the window's lower
-// edge, so the frame crops them at the waist the way a service window does.
+// edge, so the frame crops them part-way down the chest the way a service window
+// does — and, since the figure is now an image of a bust, that crop is also what
+// keeps the artwork's own lower edge out of sight.
 export const CUSTOMER = { x: 700, floorY: 470 };
 
-// The request bubble's centre. Left of the figure and over the opening, with
-// its tail pointing back at whoever is talking.
-export const BUBBLE = { x: 448, y: 158 };
+// The monitor the request is displayed on. `baseY` is where it stands, on the
+// desk's surface — a Monitor hangs from its base at the casing's centre the way
+// the customer and a crate do.
+//
+// **`x` is derived, not chosen.** What is wanted is the casing's left edge
+// `MONITOR_MARGIN` from the left of the board, and the casing is not the image:
+// there is transparent margin either side of it, so placing the *file* 20px in
+// would leave the monitor sitting about sixty. `Monitor.leftEdgeOffset` is that
+// inset, measured off the art, so this stays right if either the drawn width or
+// the file changes.
+//
+// **It stands out on the desk rather than back against the wall.** It began at
+// `DESK.y` itself, which read as hung on the wall; 100 forward puts it on the
+// surface with room behind it and its own shadow falling in front. Its right
+// edge lands around 341, well clear of the customer's artwork at roughly 540.
+//
+// **It is drawn after the desk**, unlike everything else standing in this room,
+// because it stands *on* the surface rather than above the whole thing. See
+// `CounterScene`.
+//
+// This replaced `BUBBLE`, which put a speech bubble at (448, 158) over the
+// opening. The request is a typed-up order on a terminal now, not the customer
+// talking.
+const MONITOR_WIDTH = 400;
+const MONITOR_MARGIN = 20;
+
+export const MONITOR = {
+  x: MONITOR_MARGIN - Monitor.leftEdgeOffset(MONITOR_WIDTH),
+  baseY: DESK.y + 100,
+  width: MONITOR_WIDTH,
+};

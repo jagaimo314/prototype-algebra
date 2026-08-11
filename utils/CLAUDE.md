@@ -2,8 +2,8 @@
 
 **The modules that are a function rather than a class.** Nothing in here draws
 itself; if it did it would be a component. `animate.js`, `applyMachine.js`,
-`convertVariable.js`, `machineAdjacency.js`, `precedence.js`, `puzzle.js`,
-`request.js`, `resolution.js`.
+`artwork.js`, `convertVariable.js`, `machineAdjacency.js`, `precedence.js`,
+`puzzle.js`, `request.js`, `resolution.js`.
 
 Read `../CLAUDE.md` first. Two of these are documented elsewhere because they belong
 to what they serve rather than to this folder: **`applyMachine.js`** and
@@ -22,6 +22,15 @@ Two modules, and they do not know about each other — joining them is the util'
   - **`spendLegend`, `openCarrier` and `retireCarrier` are the pieces it is built from**, exported for a caller that has to put its *own* motion between them or spend a legend against more than one carrier before any of them open. `spendLegend` is the legend's own pulse-compact-beat, pulled out because `convertVariable` runs it identically before every carrier; `openCarrier` and `retireCarrier` are the same split for the carrier's own half. `convertVariable` is `spendLegend` then `openCarrier` with a burst or an extract in the middle then `retireCarrier`; `SchematicScene._openAtWall` calls `spendLegend` once up front for a whole discharge and then runs `openCarrier`/`retireCarrier` per crate with the wall's own feed between them. That split is what stops the board's version being a third way of opening an unknown.
   - **A second carrier against the same legend skips its half**, because `hasCompacted` is already true. `spendLegend` guards on it the same way `compact()` does, so the caller doesn't have to know which carrier it is running, which is what makes a board of several unknowns one loop rather than a special case.
   - Two things it handles so callers don't: it swaps the tile's pivot to the centre for the pulse and puts it back (scale grows about the pivot, and a `Tile` hangs from its top-left, so a pulse left alone swells out of the corner), and it inserts the new units at the tile's **own index in its own parent**, so they start behind the crate whatever container it is standing in. `Tile.stage` exists for this — anything making tiles on a tile's behalf needs the same stage, and reaching into `_stage` would be worse.
+
+## Artwork
+
+**`artwork.js`** (`loadArtwork`, `withArtwork`) is the one module that fetches an image, and **the booth is the only thing on the board that needs one.** Everything on the sheet is line art a `Graphics` writes out from `theme.js`; the room behind the glass (`Background`) and the person standing in it (`Customer`) are painted, and painted images have to come off the network.
+
+- **The load dance is stated once because it is identical and easy to get subtly wrong**: memoise the request so two instances don't fetch the same file twice, draw immediately if it is already in the cache, and don't draw into a container that was destroyed while the fetch was in flight. `withArtwork(target, url, draw)` is all three; `loadArtwork(url)` is the promise on its own, which is what a class's `static preload()` returns.
+- **It resolves to `null` rather than rejecting.** A missing or broken image is a hole in the room and a hole in the room must not be a blank page — `booth.js` awaits these at module scope, so one rejection would take the whole board down with it. The warning is loud (`console.warn`) and the drawing is skipped; `Monitor` in particular degrades to a screen with nowhere to put the request, which is visible without being fatal.
+- **Mipmaps are on** (`autoGenerateMipmaps`), and not as a nicety. Both sources are two to four times the size they are drawn at, on a stage that is then scaled *again* to fit the window — minifying that far without them is where the aliasing on a collar or a hairline comes from. It is the same problem `resolution.js` solves for text, from the other direction.
+- **A scene is built synchronously**, so a drawing that needs a texture either finds one waiting or arrives a frame or two late. `booth.js` awaits both `preload()`s before composing the scene, so on that page it is always the first branch; the second is what keeps either class usable on a page that forgot to.
 
 ## Animation
 

@@ -1,5 +1,8 @@
-import { Application } from 'pixi.js';
+import { Application, Container, Graphics } from 'pixi.js';
 import { VariableLegend } from '../components/schematics/VariableLegend.js';
+import { Crate } from '../components/units/Crate.js';
+import { NegativeUnitTile } from '../components/units/NegativeUnitTile.js';
+import { UnitTile } from '../components/units/UnitTile.js';
 import { VariableTile } from '../components/units/VariableTile.js';
 import { convertVariable, CONVERT_MODE } from '../utils/convertVariable.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
@@ -24,6 +27,16 @@ import { theme } from '../theme.js';
 // extracts — so the page is the bench for choosing between them as well. Same
 // legend, same claim, same crate: one line apart, the only difference is the
 // motion, which is the only way to tell which one says the right thing.
+//
+// **The bottom-right corner is the carriers side by side**, which is where the
+// unit's own face was settled. It is on this page rather than one of its own
+// because what a converted variable *gives out* is units — the legend's
+// swatches, and whatever the burst leaves standing on the paper — so this page
+// already puts all three at the size they are on the board. What is drawn is
+// what a box has to survive: **a flush row of five, a negative unit, and a
+// crossed crate.** The row is the case the retired ink square failed, since edge
+// to edge it was one bar with no join in it; the other two are the drawings a
+// positive must not be mistaken for.
 //
 // Nothing scales the stage here. A carrier is 32px on the real board and it is
 // 32px here, so anything that reads at this size reads in the game.
@@ -95,6 +108,68 @@ function placeLegend() {
 
 placeLegend();
 app.renderer.on('resize', placeLegend);
+
+// --------------------------------------------------------------- the carriers
+//
+// Stills, at 1:1, in the corner the animation never reaches. Nothing here runs
+// and nothing here is draggable: it is the three boxes as drawings, the same
+// thing `animation-test`'s bottom row of specimen machines is for. Drawn through
+// the components themselves — `UnitTile.paintBox`, `NegativeUnitTile.paintBox`,
+// `VariableTile.crateFace` — so the strip cannot drift from the board.
+
+const SPECIMEN = {
+  margin: 40,
+  gap: 24,
+  rowLength: 5, // the board's countable-at-a-glance number, as everywhere else
+};
+
+// Left to right: the row, then the two drawings a positive unit has to stay
+// distinct from. Named rather than accumulated inline because the strip's width
+// is read back off the last of them.
+const SPECIMEN_COLUMNS = { row: 0 };
+SPECIMEN_COLUMNS.negative = SPECIMEN.rowLength * UnitTile.SIZE + SPECIMEN.gap;
+SPECIMEN_COLUMNS.crossed = SPECIMEN_COLUMNS.negative + UnitTile.SIZE + SPECIMEN.gap;
+
+const SPECIMEN_WIDTH = SPECIMEN_COLUMNS.crossed + Crate.WIDTH;
+
+const specimens = new Container();
+app.stage.addChild(specimens);
+
+// Flush, with nothing between them — the arrangement `HopperLoad` stacks in and
+// `Consist` lays out in, and the one that decides whether a box has an edge of
+// its own or needs a hairline drawn in to fake one.
+for (let n = 0; n < SPECIMEN.rowLength; n++) {
+  const box = new Graphics().rect(0, 0, UnitTile.SIZE, UnitTile.SIZE).fill(theme.sheet);
+  UnitTile.paintBox(box, UnitTile.SIZE);
+  box.position.set(SPECIMEN_COLUMNS.row + n * UnitTile.SIZE, 0);
+  specimens.addChild(box);
+}
+
+// The other sign, hatched the other way and left unfilled — the two boxes at
+// 1:1, which is the only way to check that the lean alone carries it.
+const negative = new Graphics();
+NegativeUnitTile.paintBox(negative, UnitTile.SIZE);
+negative.position.set(SPECIMEN_COLUMNS.negative, 0);
+specimens.addChild(negative);
+
+// The unknown's `visual` face: a box with a mark across it, and the nearest thing
+// on the board to a hatched one. A crate stands on its bottom-centre where a unit
+// hangs from its top-left, so it is stood on the row's own base line — the
+// conversion `Consist` does whenever it lays the two out side by side.
+const crossed = new Crate(VariableTile.crateFace(VariableTile.DISPLAY.VISUAL));
+crossed.position.set(SPECIMEN_COLUMNS.crossed + Crate.WIDTH / 2, Crate.HEIGHT);
+specimens.addChild(crossed);
+
+// Bottom-right, one margin in from each edge — the legend has the other corner.
+function placeSpecimens() {
+  specimens.position.set(
+    Math.round(app.screen.width - SPECIMEN.margin - SPECIMEN_WIDTH),
+    Math.round(app.screen.height - SPECIMEN.margin - UnitTile.SIZE),
+  );
+}
+
+placeSpecimens();
+app.renderer.on('resize', placeSpecimens);
 
 // ---------------------------------------------------------------- the sequence
 
@@ -174,6 +249,7 @@ globalThis.__PROBE__ = {
   variables,
   get legend() { return legend; },
   get producedUnits() { return producedUnits; },
+  specimens,
   MODES,
   play,
   reset,

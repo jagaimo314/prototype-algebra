@@ -14,9 +14,10 @@ import { theme } from '../../theme.js';
 //
 //   `Operand`     outline boxes in rows of five, above the hopper. Hollow because
 //                 a unit held is a unit *pending* — not yet delivered.
-//   `HopperLoad`  the carriers themselves, solid ink or hatched red, stacked in
-//                 the mouth. Loaded material, not a pending promise: a hopper is
-//                 where you put what the machine is about to use.
+//   `HopperLoad`  the carriers themselves — the board's own chamfered box, in
+//                 ink or in red — stacked in the mouth. Loaded material, not a
+//                 pending promise: a hopper is where you put what the machine is
+//                 about to use.
 //
 // They are alternatives, not layers, exactly as `Operand` and `Magazine` are — a
 // machine draws one of the three and `MachineTile` picks. Both of these fill
@@ -27,8 +28,9 @@ import { theme } from '../../theme.js';
 // ------------------------------------------------------------------- the sign
 //
 // **The count is signed, and the sign is what kind of box is stacked** — never a
-// mark laid over the stack. `+3` is three units of solid ink; `+−3` is three
-// negative units, red and hatched, under a plate that still reads `+`. That is
+// mark laid over the stack. `+3` is three units hatched the positive way; `+−3`
+// is three negative ones, red and leaning the other way, under a plate that still
+// reads `+`. That is
 // the same rule `Consist` follows for a signed `units` count on the deck, and for
 // the same reason: on this board a minus is a different *kind* of carrier, not a
 // different count of one.
@@ -81,12 +83,11 @@ export class HopperLoad extends Container {
   static DRAIN_MS_PER_BOX = 220;
 
   // Boxes stand **flush**, the way a `Consist` packs a row — five touching boxes
-  // are five. What keeps them countable is a separation drawn in the sheet's own
-  // stock: `theme.carrier` and `theme.line` are the same value, so a line over
-  // material reads as a perforation and one over paper disappears into it. The
-  // stack's outer silhouette is therefore the ink itself, and only the joins
-  // between boxes are marked. Same reasoning as `CutMarks.overInk`.
-  static SEPARATION_WIDTH = 1;
+  // are five, and each one draws its own edge. That last part used to be a
+  // separation stroke in the sheet's own stock, drawn because a stack of solid
+  // ink squares had no join in it; the carriers are chamfered boxes now, with a
+  // paper margin and a silhouette of their own, so the join draws itself and the
+  // stroke is gone.
 
   // A fallback for a caller that has not measured the machine — the carrier's own
   // size, which is what a machine drawn at `RUN_SIZE` works out to anyway. Every
@@ -217,16 +218,14 @@ export class HopperLoad extends Container {
   _addBox(negative) {
     const box = new Graphics();
 
-    if (negative) {
-      // The belt's own negative carrier, scaled down — see `NegativeUnitTile`.
-      // No fill, so nothing separates one from the next but its own outline, and
-      // adjacent outlines reading as one heavier rule is correct: it is the join.
-      NegativeUnitTile.paintBox(box, this.box);
-    } else {
-      box
-        .rect(0, 0, this.box, this.box)
-        .fill(theme.carrier)
-        .stroke({ width: HopperLoad.SEPARATION_WIDTH, color: theme.sheet });
+    // The belt's own carriers, at whatever size the throat is — one drawing for
+    // each sign, asked for by name. A positive puts the sheet's stock behind its
+    // hatching the way `UnitTile._paintVisual` does; a negative deliberately does
+    // not, so what is behind it shows through.
+    if (negative) NegativeUnitTile.paintBox(box, this.box);
+    else {
+      box.rect(0, 0, this.box, this.box).fill(theme.sheet);
+      UnitTile.paintBox(box, this.box);
     }
 
     this._stack.addChild(box);

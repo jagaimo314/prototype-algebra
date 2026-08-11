@@ -17,8 +17,24 @@ import { theme } from '../../theme.js';
 // cropped by the wall in front of them and nothing has to be masked. Callers put
 // the customer in `opening`; everything else here is behind them or in front of
 // them by construction.
+//
+// **What is beyond the glass is not drawn here.** This used to fill the opening
+// with a flat `theme.outside` — the night, one value, the absence of a place.
+// There is a place there now and it is `Background`, which the scene puts behind
+// this whole container. Nothing here paints the opening at all, so a backmost
+// layer is genuinely visible through it.
 export class Booth extends Container {
-  static GLASS_ALPHA = 0.5;
+  // **DEPRECATED (candidate).** The pane is transparent now. It was a half-opaque
+  // wash of `theme.glass` over the opening, which was the right call while what
+  // was behind it was one flat value of night — it gave the hole a surface. With
+  // a lit room back there the wash is only muddying an image, so the tint is off
+  // and `_drawGlass` is down to its reflection band.
+  //
+  // Kept at zero rather than deleted because the pane is a real thing in this
+  // room and something may still want to say so — a smear, a grille, a speaker
+  // hole. If nothing does, this constant, `_drawGlass` and `theme.glass` go
+  // together.
+  static GLASS_ALPHA = 0;
   static REVEAL_DEPTH = 9; // the wall's thickness, showing inside the opening
   static SILL_LIP = 5;
 
@@ -29,9 +45,8 @@ export class Booth extends Container {
     this.boothHeight = height;
     this.window = opening;
 
-    this._drawOutside();
-
-    // Between the outside and the wall. The customer goes here.
+    // In front of whatever is beyond the glass and behind the wall. The customer
+    // goes here.
     this.opening = new Container();
     this.addChild(this.opening);
 
@@ -40,18 +55,12 @@ export class Booth extends Container {
     this._drawFrame();
   }
 
-  // Whatever is out there. One flat value: it is not a place, it is the absence
-  // of this room.
-  _drawOutside() {
-    const { x, y, width, height } = this.window;
-
-    this.addChild(
-      new Graphics().rect(x, y, width, height).fill(theme.outside),
-    );
-  }
-
-  // A pane over the opening, in front of whoever is standing at it. Thin enough
-  // to read as glass rather than as fog.
+  // **DEPRECATED (candidate) — see `GLASS_ALPHA`.** A pane over the opening, in
+  // front of whoever is standing at it. The tint is now fully transparent, so
+  // all this still draws is one faint diagonal band of reflection; that band is
+  // the only thing left saying there is anything between the room out there and
+  // the room in here. If it turns out not to be earning that, the whole method
+  // goes.
   _drawGlass() {
     const { x, y, width, height } = this.window;
 

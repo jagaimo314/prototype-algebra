@@ -1,12 +1,14 @@
 import { Container } from 'pixi.js';
+import { Background } from '../components/booth/Background.js';
 import { Booth } from '../components/booth/Booth.js';
 import { Desk } from '../components/booth/Desk.js';
 import { Customer } from '../components/booth/Customer.js';
 import { Docket } from '../components/booth/Docket.js';
+import { Monitor } from '../components/booth/Monitor.js';
 import { RequestBubble } from '../components/booth/RequestBubble.js';
 import { tween } from '../utils/animate.js';
 import { theme } from '../theme.js';
-import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, BUBBLE } from '../layout.js';
+import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, MONITOR } from '../layout.js';
 
 // The room: a service window with somebody at it, a desk, and one docket lying
 // on the desk.
@@ -30,6 +32,19 @@ export class CounterScene extends Container {
     this._stage = stage;
     this._request = null;
 
+    // First, so it is behind everything: the wall crops it, the figure stands in
+    // front of it, and the glass is drawn over both. `Booth` deliberately does
+    // not paint the opening any more — see the note at the top of that file.
+    this.background = new Background({
+      window: {
+        x: BOOTH.windowX,
+        y: BOOTH.windowY,
+        width: BOOTH.windowWidth,
+        height: BOOTH.windowHeight,
+      },
+    });
+    this.addChild(this.background);
+
     this.booth = new Booth({
       width: BOARD.width,
       height: BOARD.height,
@@ -50,22 +65,33 @@ export class CounterScene extends Container {
     this.desk = new Desk({
       width: BOARD.width,
       height: BOARD.height - DESK.y,
-      lipDepth: DESK.lipDepth,
+      surfaceDepth: DESK.surfaceDepth,
     });
     this.desk.position.set(0, DESK.y);
     this.addChild(this.desk);
 
-    // The docket lives above the desk and below the bubble, and is replaced
-    // often enough to deserve a layer of its own.
+    // **After the desk**, and it is the only thing standing in this room that is.
+    // The others are above the desk's whole extent or behind the wall; this one
+    // stands *on* the surface, a hundred and fifty pixels forward of the back
+    // edge — so the desk drawn over it would bury the casing, and drawn under it
+    // would swallow the drop shadow that is what makes it sit there.
+    this.monitor = new Monitor({ width: MONITOR.width });
+    this.monitor.position.set(MONITOR.x, MONITOR.baseY);
+    this.addChild(this.monitor);
+
+    // The docket lives above the desk, and is replaced often enough to deserve a
+    // layer of its own.
     this._docketLayer = new Container();
     this.addChild(this._docketLayer);
 
-    // Last, so it is in front of the wall as well as the figure — a bubble that
-    // the frame could crop would be a bubble the player could fail to read.
-    this.bubble = new RequestBubble(stage, { bubble: true });
-    this.bubble.position.set(BUBBLE.x, BUBBLE.y);
+    // **The request goes on the monitor's screen, not in the air.** `bubble:
+    // false` is the bare row with no body and no tail — a screen is already the
+    // thing containing it, and a speech bubble drawn inside one would be saying
+    // the monitor was talking. The monitor owns where it sits and how big it is;
+    // this only ever says what it says.
+    this.bubble = new RequestBubble(stage, { bubble: false });
     this.bubble.visible = false;
-    this.addChild(this.bubble);
+    this.monitor.show(this.bubble);
   }
 
   get docket() {
@@ -80,6 +106,12 @@ export class CounterScene extends Container {
     this.bubble.setRequest(request);
     this.bubble.visible = true;
     this.bubble.alpha = 0;
+
+    // A request's width is however many boxes it names, and the bezel is a hard
+    // edge — so the monitor re-fits what it is holding every time that changes.
+    // **After `visible`**: bounds skip a hidden subtree, so fitting a blank row
+    // would scale it by nothing.
+    this.monitor.fit();
 
     await this.customer.enter(CUSTOMER.x);
 
