@@ -92,6 +92,24 @@ export class MachineTile extends Tile {
     // known. `setNumber` reads it, and a machine with no function set has no plate
     // to hand a number back to.
     this._hopperLoaded = false;
+
+    // **Whether this machine draws what it is holding, or only names it.** On by
+    // default, so every page that never asks draws exactly what it always did.
+    // See `setLoadVisible`.
+    this._loadVisible = true;
+  }
+
+  // **Whether this machine states what it holds in material**, standing in its
+  // own throat, rather than as a count on a gauge. True for a `+` or a `−` — see
+  // `HOPPER_LOADED`, which is the rule.
+  //
+  // Public because it is a question about the machine that other drawings have to
+  // be able to ask: `MachinationsWindow` uses it to decide not to repeat a value
+  // the machine is already stating. Asking the machine is deliberate — the
+  // alternative is re-deriving `HOPPER_LOADED` at every site that cares, and then
+  // there is more than one answer to what a machine is doing with its operand.
+  get hopperLoaded() {
+    return this._hopperLoaded;
   }
 
   // Where a carrier travels through this machine, measured down from the tile's
@@ -189,15 +207,9 @@ export class MachineTile extends Tile {
       throw new Error(`A machine's held value must be positive, got ${held}`);
     }
 
-    // **The plate gives the number up only to a hopper that can actually state
-    // it.** The boxes say how many and of what, so a plate repeating the count
-    // makes the machine two statements of one number — but a hopper that draws
-    // nothing (a fraction, or more than `MAX_DRAWN`) would leave it *no*
-    // statement, which is worse. `statesInBoxes` is the single question both
-    // drawings are decided by, asked here and again in `setNumber`, so the two can
-    // never disagree about who is carrying the number.
+    // Which drawing this machine gets is settled here; **who carries the number**
+    // is settled by `_syncHolding`, once the plate and the boxes both exist.
     this._hopperLoaded = hopperLoaded;
-    if (hopperLoaded) machineFunction.setShowsNumber(!HopperLoad.statesInBoxes(held));
 
     this.machineFunction = machineFunction;
 
@@ -228,6 +240,9 @@ export class MachineTile extends Tile {
       this.operand = new HopperLoad(held, { box: MachineTile.hopperLoadBox(this.unitSize) });
       this.operand.position.set(this.unitSize / 2, MachineTile.hopperOffset(this.unitSize));
       this.addChild(this.operand);
+
+      // Both drawings exist now, so the one question can be asked.
+      this._syncHolding();
       return;
     }
 
@@ -270,9 +285,51 @@ export class MachineTile extends Tile {
     // state it**, which is exactly when a fold makes this interesting: a `+3` under
     // a `×4` is twelve, too many to stand in a throat, so the boxes go and the
     // plate reads `+12`; a `+1` under a `÷2` is `+½`, which is not a box at all, so
-    // the plate reads `+½`. Same condition `addMachineFunction` gave the number up
-    // on, re-asked because the value has changed since.
-    if (this._hopperLoaded) this.machineFunction?.setShowsNumber(!HopperLoad.statesInBoxes(number));
+    // the plate reads `+½`.
+    this._syncHolding();
+  }
+
+  // **Whether this machine draws what it is holding, or only names it.**
+  //
+  // The rule is unchanged — *either the boxes state the count or the plate does,
+  // never both and never neither* — and this is simply a second reason the boxes
+  // may decline, alongside `HopperLoad.statesInBoxes`. Turning them off hands the
+  // number straight back to the plate, so "saying nothing" is not a state this can
+  // reach.
+  //
+  // **A machine on a card and a machine in the run are answering different
+  // questions.** On the table it is a part being *chosen*: `+3` names it, and three
+  // boxes standing in its throat are a quantity nothing is being done to yet.
+  // Standing in a cell it is an operator holding an operand the row is about to
+  // meet, and the material is the whole argument for drawing it in boxes at all.
+  //
+  // It also closes the tray's own rough edge: a box is a full `UnitTile` and a card
+  // leaves 36px above the machine, so a `+2` stood 28px off the top of its card and
+  // a `+3` stood 60px off. A card that names its machine has nothing to overhang.
+  //
+  // Defaults to **on**, so `game.html` and the harnesses draw what they always did;
+  // `SchematicScene` turns it off for the tray and back on at placement.
+  setLoadVisible(visible) {
+    this._loadVisible = visible;
+    this._syncHolding();
+  }
+
+  // **Who is carrying the number, asked in one place.** Two things can stop the
+  // boxes from stating it — a value they cannot draw, and this machine not drawing
+  // them at all — and the plate has to take it back for either. Called from
+  // `addMachineFunction`, `setNumber` and `setLoadVisible`, so no caller has to
+  // remember the other half and the two can never disagree.
+  //
+  // A no-op for anything that is not hopper-loaded: a `×` or a `÷` keeps its
+  // `Operand` block and its plate has never given the number up.
+  _syncHolding() {
+    if (!this._hopperLoaded) return;
+
+    const held = this.machineFunction?.number;
+    const inBoxes = this._loadVisible && HopperLoad.statesInBoxes(held);
+
+    if (this.operand) this.operand.visible = inBoxes;
+    this.machineFunction?.setShowsNumber(!inBoxes);
   }
 
   // Spent: it has run and will not run again.

@@ -72,8 +72,23 @@ export class SignalMast extends Container {
   // pulses are the announcement; standing extended is the machine saying it is
   // still the one working, and `stop()` — the machine turning off — is what takes
   // it down.
+  // **The whole announcement fits in one second**, and that is a budget rather
+  // than a set of tastes: `SchematicScene._announce` awaits the extend and then
+  // the burst, so what the run pays before any cargo moves is exactly
+  // `EXTEND_MS + RING_COUNT × RING_INTERVAL_MS` — 160 + 3 × 280 = **1000ms**.
+  // Move any of the three and check that sum, because it is the one number the
+  // player feels: it is spent once per machine, into a completely still drawing,
+  // and a four-machine chain pays it four times before the answer is out.
+  //
+  // It was 420 + 3 × 900 = 3120ms, which is the right *shape* played far too
+  // slowly — the claim reads as a wait rather than as an event.
+  //
+  // **`RING_INTERVAL_MS` stays equal to `RING_LIFE_MS`** whatever they are set to.
+  // That is what keeps one circle on the wave at any instant: the next ring leaves
+  // the tip exactly as the last one dies. Shortening the life alone would overlap
+  // them into the standing wave this drawing was chosen against.
   static RING_COUNT = 3;
-  static RING_LIFE_MS = 900;
+  static RING_LIFE_MS = 280;
   static RING_INTERVAL_MS = this.RING_LIFE_MS;
   static RING_ALPHA = 0.85;
 
@@ -89,8 +104,12 @@ export class SignalMast extends Container {
   // changes is a trap, so this is a flat multiple of the machine's own box.
   static CLIP_SPAN = MachineDrawing.NOMINAL * 3;
 
-  static EXTEND_MS = 420;
-  static STOW_MS = 300;
+  // Part of the 1000ms budget above. The stow is **not** — it runs against
+  // `_bringInTo` in the same `Promise.all`, so it costs the run nothing — but it
+  // is kept shorter than the extend for the reason it always was: it is the
+  // claim being withdrawn, not the work.
+  static EXTEND_MS = 160;
+  static STOW_MS = 140;
 
   static MAST_WIDTH = 2;
   static RING_WIDTH = 1.6;

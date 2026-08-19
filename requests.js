@@ -14,14 +14,40 @@
 //               the wall. Omit it when a request has no crates on either side.
 //   stations    how many open cells this one offers. The run keeps its full
 //               length either way; surplus cells are plain conveyor.
+//   resolve     whether the answer is **weighed** as well as built. False takes
+//               the far side of the equation off the paper — the rule, the bore
+//               and the scale behind them are one `Tally` and it is hidden
+//               whole — and the run ends at the exit cell. True puts them back:
+//               the row is carried through the bore, every crate opens into
+//               what the legend says it is worth, and the scale counts what
+//               arrives against what was asked for. Defaults to **true**, so a
+//               board built with a scale keeps it unless a request says
+//               otherwise.
+//   showTutorial
+//               whether the room teaches the two gestures the board cannot teach
+//               by shape alone: a ring pulsing around the docket until it is
+//               opened, and — the first time the player comes back from the
+//               drawing — a faded arrow toward the customer. **The first request
+//               only.** Everything else on this board is meant to be learned by
+//               experimenting, and these two are the exceptions because neither
+//               the docket's second purpose nor the delivery leaves any mark on
+//               the drawing to experiment with. Defaults to false.
+//   machinations
+//               whether a machine shows its working — the thinking bubble that
+//               plays once the cargo is inside it and before anything comes out.
+//               On for the three requests that introduce an operator and off for
+//               the two that only use it again, because the first sight of a
+//               mechanism wants it spelled out and the fourth is a delay. Costs
+//               the board nothing structurally, unlike `resolve`. Defaults to
+//               whatever the page asked for when the scene was built.
 //   requiresFilledStations
 //               the drive will not throw until every open cell holds a machine.
 //               For a request whose answer is the identity, where an empty board
-//               would otherwise be a winning board — see the first one below.
+//               would otherwise be a winning board.
 //
 // **`out` is graded on what it comes to, not on the shape it is written in** —
 // see utils/request.js. That is what lets a request ask for nine ones and accept
-// three unknowns worth three each, which is the whole of the second lesson.
+// three unknowns worth three each.
 //
 // `{ crates, units }` is exactly what Consist.setContents takes and what the run
 // keeps its arithmetic in, so a request needs no translation to become the
@@ -33,162 +59,184 @@
 // `VariableTile.DISPLAY.VISUAL`, because importing it would pull Pixi into this
 // file and the whole point of it is that there is none. The values are the two
 // on `VariableTile.DISPLAY`; keep them in step.
+//
+// ------------------------------------------------------------- the scale is on
+//
+// **This set runs on a board that has a `Tally`**, which `booth.js` turns on —
+// but only the last two requests *use* it, because resolving is what those two
+// are about and the first three would only be answering a question nobody asked.
+// That split is `resolve`. Four consequences the author has to hold:
+//
+// - **Three stations, not four.** The wall stands in the sheet's right-hand
+//   column and costs the run two cells **whether or not it is drawn** — the run
+//   is built once. Nothing here asks for more than two.
+// - **`worth` is drawn, not just graded**, on a resolving request. A crate opens
+//   at the bore into exactly `worth` boxes, so the number has to be one the
+//   scale can hold once every crate in the answer has opened.
+// - **The scale is asked for what the customer asked for.** The readout's
+//   denominator is `valueOf(out, worth)` — the same arithmetic that grades the
+//   delivery — so the pile fills towards the request rather than towards the
+//   scale's own rating. A wrong answer that overshoots reads past it (`9/7`)
+//   rather than throwing, because the *rating* is what `admit` still enforces.
+// - **A run that ends holding negatives puts them on the scale as though they
+//   were ones**, because `Tally.admit` weighs any box as one. See request 4,
+//   which is the only one here that ends that way — and the only reason it is
+//   visible is that request 4 resolves.
+//
+// **Nothing in this set needs `requiresFilledStations`.** It exists for a request
+// an untouched board would satisfy; here every `out` is out of reach of the
+// opening load, so the empty board loses on its own and the flag would only be
+// saying something the arithmetic already says.
 export const REQUESTS = [
-  // **All four operators, and back where you started.** One goes in, one comes back, and
-  // every cell has to be filled: `1 ×4 ÷2 +1 −2` runs 1 → 4 → 2 → 3 → 1.
+  // **Which operator?** One unit in, three back, one cell to fill, and two cards
+  // carrying the *same number* — so the question is purely which operation that
+  // number is attached to. `+2` gives 3 and `×2` gives 2, and the belt shows you
+  // which one you picked.
   //
-  // **The order it is written in is not the order it was asked for, and that is
-  // precedence.** The request wanted `×3 +1 ÷2 −1`, which is 1 → 3 → 4 → 2 → 1 read as a
-  // pipeline — but the belt is not a pipeline, it is a written expression (see CLAUDE.md).
-  // `1 × 3 + 1 ÷ 2 − 1` means `3 + (1÷2) − 1`, which is 2.5 and puts a half-box on a deck
-  // that cannot draw one. The chain here is chosen so that **belt order and precedence
-  // order are the same**: ranks run `× ÷ + −`, high to low, so nothing ever folds and the
-  // run is sequential after all. `÷2` and `+1` survive from what was asked for; the `×`
-  // and the `−` moved to make the arithmetic land on a whole number at every step.
-  //
-  // That constraint is the lesson rather than a workaround. **Only one arrangement of
-  // these four machines gives 1**, and finding it means reading the belt as an expression
-  // — which is the thing this board exists to teach, now asked with all four operators at
-  // once instead of two.
-  //
-  // Every intermediate is whole (4, 2, 3, 1) **on purpose**: `applyOperator` divides
-  // straight into the same integer counts everything else uses, so a `÷` that does not
-  // divide evenly leaves a fraction the `Consist` cannot draw. A wrong order can produce
-  // one — it grades as wrong, correctly, but the row it draws on the way there is a lie.
-  // See the rough edges.
+  // **The goal is three rather than four**, and that is the one thing here that
+  // was not free. Four is out of reach of this tray: from one unit `+2` is 3 and
+  // `×2` is 2, and no arrangement of a single machine lands on it. The two ways
+  // to buy four are to break the shared number (`+3` and `×2`, where a player can
+  // pick by reading the digit instead of the operator) or to start from two
+  // (where `+2` and `×2` both give four and there is no question left). Keeping
+  // the pair matched is worth more on the first request than the particular
+  // total, so the total moved.
   {
-    stations: 4,
-    requiresFilledStations: true,
+    stations: 1,
+    resolve: false,
+    machinations: true,
+    showTutorial: true,
     in: { crates: 0, units: 1 },
+    out: { crates: 0, units: 3 },
+    tray: [
+      { operator: '+', number: 2 },
+      { operator: '×', number: 2 },
+    ],
+  },
+
+  // **Two cells, four cards, and only one pair in one order reaches five.** This
+  // is the precedence lesson, asked with enough distractors that it cannot be
+  // stumbled into: `1 ×2 +3` is 5, and every other arrangement of any two of
+  // these four is something else.
+  //
+  // The near miss is the whole point. `1 +3 ×2` is **7**, not 5 — the `×`
+  // reaches back over the `+` and folds its operand, so the machine that runs
+  // first is the one on the *right*. Read left to right both orders would give
+  // five, and that is exactly the reading this board exists to break.
+  //
+  // **`×1` is a deliberate no-op**, and it is the card that catches a player
+  // who is choosing by shape rather than by value: it looks like an operation
+  // and costs a cell to find out it is not one. `−2` is the other trap, and the
+  // only one that can send the run below zero.
+  //
+  // Every arrangement, so the uniqueness is checkable rather than asserted:
+  // `×2 +3`→5, `+3 ×2`→7, `×1 +3`→4, `+3 ×1`→4, `+3 −2`→2, `−2 +3`→2,
+  // `×1 ×2`→2, `×2 ×1`→2, `×1 −2`→−1, `−2 ×1`→−1, `×2 −2`→0, `−2 ×2`→−3.
+  {
+    stations: 2,
+    resolve: false,
+    machinations: true,
+    in: { crates: 0, units: 1 },
+    out: { crates: 0, units: 5 },
+    tray: [
+      { operator: '+', number: 3 },
+      { operator: '×', number: 1 },
+      { operator: '×', number: 2 },
+      { operator: '−', number: 2 },
+    ],
+  },
+
+  // **The same question as the first, now asked of an unknown.** A crate in, the
+  // crate and two back, one cell, and the same matched pair — `+2` builds
+  // `x + 2` and `×2` builds `2x`.
+  //
+  // **Asking it in the unknown is what makes the two answers different
+  // *shapes*** rather than two numbers: one crate beside two ones against two
+  // sealed crates. A player who got the first request right by counting has to
+  // do something else here.
+  //
+  // **`worth` may not be two.** Grading reads what a collection comes to, and
+  // `x + 2` weighs `worth + 2` against `2x`'s `2 × worth` — equal exactly when
+  // the unknown is worth two, which would make both cards correct and the lesson
+  // disappear. Five keeps them at 7 and 10, and puts seven boxes on a scale
+  // rated for fifteen once the crate opens.
+  {
+    label: 'x',
+    displayMode: 'visual',
+    worth: 5,
+    stations: 1,
+    resolve: false,
+    machinations: true,
+    in: { crates: 1, units: 0 },
+    out: { crates: 1, units: 2 },
+    tray: [
+      { operator: '+', number: 2 },
+      { operator: '×', number: 2 },
+    ],
+  },
+
+  // **The first request that has to be resolved to be answered.** The crate is
+  // worth four, the customer asks for one, and the only way to see that `−3` is
+  // the card is to read the legend — the shapes `+3` and `−3` build are equally
+  // plausible until the unknown has a value. `4 − 3 = 1`; `4 + 3 = 7`.
+  //
+  // It is the first time the legend is load-bearing rather than decorative, and
+  // the first time the run ends **below** where a machine left it.
+  //
+  // **Known wrong drawing, and it is this request that shows it.** The winning
+  // run ends holding `{ crates: 1, units: −3 }` — a crate and three *negative*
+  // ones. `Tally.admit` counts any box that crosses the bore as one, so the
+  // crate opens into four, the three negatives cross, and the scale reads
+  // **seven** where the answer is one. The verdict is unaffected: grading reads
+  // `SchematicScene.contents` and never the scale, so this request is graded
+  // correctly and drawn wrongly. See the rough edges — the scale weighing a
+  // signed count is what closes it, and until it does, this is the one request
+  // here whose discharge lies.
+  {
+    label: 'x',
+    displayMode: 'visual',
+    worth: 4,
+    stations: 1,
+    resolve: true,
+    machinations: false,
+    in: { crates: 1, units: 0 },
     out: { crates: 0, units: 1 },
     tray: [
-      { operator: '×', number: 4 },
-      { operator: '÷', number: 2 },
-      { operator: '+', number: 1 },
-      { operator: '−', number: 2 },
-    ],
-  },
-
-  // **The unknown, handed back untouched.** An `x` goes in and an `x` comes out,
-  // with a `+2` and a `−2` on the table and two cells to put them in.
-  //
-  // It is first because it is the one request whose answer you can *see coming*.
-  // Every other lesson asks you to work out what a machine will build; this one
-  // asks you to notice that two of them cancel — and the belt shows it happening,
-  // twice over, because the two orders are both right and both correct for the same
-  // reason. `x + 2 − 2` puts two ones on the deck and takes them off again;
-  // `x − 2 + 2` runs the crate two *below* and comes back up. Same crate at the end.
-  //
-  // **That is the first sight of a negative on this board**, and it is why the
-  // identity is worth spending a level on: a run has to be able to stand at `x − 2`
-  // for the operator to mean anything, so the middle of this run is the whole
-  // teaching and the ends are deliberately dull.
-  //
-  // `requiresFilledStations` is load-bearing here as well as on the four-machine chain
-  // above, and for the same reason in both. Grading only
-  // ever reads the output — see utils/request.js, and that is a rule worth keeping —
-  // so an untouched board also produces `x` and would be a winning board. Both cells
-  // have to be filled before the drive will throw, which makes "use both" a fact
-  // about the machinery rather than a message on the sheet.
-  //
-  // The crate is crossed rather than lettered: this is now the first request anybody
-  // sees, and it should not require reading `x` to play. `worth` is irrelevant to
-  // the verdict — one crate in, one crate out, so both sides weigh the same whatever
-  // it is — but the wall still opens the crate on the way out, so it has to say
-  // something. Five, matching the request after it.
-  {
-    label: 'x',
-    displayMode: 'visual',
-    worth: 5,
-    stations: 2,
-    requiresFilledStations: true,
-    in: { crates: 1, units: 0 },
-    out: { crates: 1, units: 0 },
-    tray: [
-      { operator: '+', number: 2 },
-      { operator: '−', number: 2 },
-    ],
-  },
-
-  // An unknown in, the unknown and three back. Both machines carry the same
-  // number, so the question is only ever "which operator?" — `+3` gives `x + 3`
-  // and `×3` gives `3x`, and neither is the card that happened to be lying
-  // there. That is the whole first lesson: adding three and tripling are not the
-  // same thing, and the belt shows you which one you picked.
-  //
-  // **It is asked in the unknown rather than in ones.** Stated as `1 → 4` the
-  // two answers are just two numbers, and a player can get it right by counting.
-  // Stated as `x → x + 3` the wrong answer is a visibly different *shape* — three
-  // sealed crates instead of one and three ones — so the operators differ in
-  // what they build, not only in what they total.
-  //
-  // The crates are crossed rather than lettered: this is the first request
-  // anybody sees, and it should not require reading `x` to play.
-  {
-    label: 'x',
-    displayMode: 'visual',
-    worth: 5,
-    stations: 1,
-    in: { crates: 1, units: 0 },
-    out: { crates: 1, units: 3 },
-    tray: [
+      { operator: '−', number: 3 },
       { operator: '+', number: 3 },
-      { operator: '×', number: 3 },
     ],
   },
 
-  // **The same question, now that the unknown has a value.** The tray is the
-  // one before's — `+3` or `×3` — and the crate is the one before's, but the
-  // sheet's legend now says it is worth three, and the customer asks in *ones*:
-  // nine of them.
+  // **Both lessons at once, and the answer weighed out in full.** The crate is
+  // worth two, three cards are on the table, two cells are open, and the
+  // customer asks for seven ones.
   //
-  // So the operator cannot be chosen by the shape it builds any more, which is
-  // the whole point of asking it second. `+3` gives `x + 3`, which weighs
-  // 3 + 3 = 6. `×3` gives `3x`, which weighs 3 × 3 = 9. The player has to read
-  // the legend, spend it against the crate, and see that tripling an unknown
-  // worth three is what gets to nine — the first request on this board where
-  // knowing *what x is* is the thing being tested rather than what the two
-  // operators do.
+  // `x ×2 +3` is the only arrangement that gets there, and it needs both halves
+  // of what came before: the order has to be right (`+3 ×2` folds to `+6` and
+  // gives 8, not 7) *and* the legend has to be read (nothing about the shapes
+  // says which pair totals seven — only what the crate is worth does).
   //
-  // Nine is also what the wall is for: three crates go in and nine boxes come
-  // out of the pipe, so the answer is counted on the scale rather than taken on
-  // trust. It stands well inside the scale's rating of fifteen.
+  // Every arrangement: `×2 +3`→7, `+3 ×2`→8, `×2 −2`→2, `−2 ×2`→−2,
+  // `−2 +3`→3, `+3 −2`→3.
+  //
+  // **The discharge is the answer being counted rather than taken on trust**,
+  // and this is the request built for it: the run ends on `{ crates: 2, units: 3 }`,
+  // so three ones cross the bore, then two crates open into two apiece, and
+  // seven boxes stand on a scale rated for fifteen. Every one of them is
+  // positive, which is what request 4 cannot say.
   {
     label: 'x',
     displayMode: 'visual',
-    worth: 3,
-    stations: 1,
-    in: { crates: 1, units: 0 },
-    out: { crates: 0, units: 9 },
-    tray: [
-      { operator: '+', number: 3 },
-      { operator: '×', number: 3 },
-    ],
-  },
-
-  // **Two stations, so the question is the order.** No unknown at all: one goes
-  // in, four come back, and both machines have to be used — `×2` and `+2`, one
-  // in each cell.
-  //
-  // This is the first request that is about **precedence** rather than about
-  // what an operator does. The belt is a written expression and the run happens
-  // in precedence order, so the two arrangements are not the same:
-  //
-  //   1 × 2 + 2   the `×` binds first — 1 × 2 = 2, then + 2 = **4**
-  //   1 + 2 × 2   the `×` reaches back and folds the `+`'s operand — `+2`
-  //               becomes `+4` — and then 1 + 4 = **5**
-  //
-  // Left to right would make both of them four, and that is exactly the reading
-  // the board exists to break. The wrong order is not a wrong operator or a
-  // mis-drop; it is the whole of `2 + 3 × 3 = 11`, asked in the smallest numbers
-  // that still show it.
-  {
+    worth: 2,
     stations: 2,
-    in: { crates: 0, units: 1 },
-    out: { crates: 0, units: 4 },
+    resolve: true,
+    machinations: false,
+    in: { crates: 1, units: 0 },
+    out: { crates: 0, units: 7 },
     tray: [
       { operator: '×', number: 2 },
-      { operator: '+', number: 2 },
+      { operator: '−', number: 2 },
+      { operator: '+', number: 3 },
     ],
   },
 ];

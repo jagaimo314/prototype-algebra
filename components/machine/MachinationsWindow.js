@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from '../../theme.js';
 import { Consist } from '../schematics/Consist.js';
+import { Crate } from '../units/Crate.js';
 import { ConveyorBelt } from '../schematics/ConveyorBelt.js';
 import { Magazine } from './Magazine.js';
 import { MachineDrawing } from './MachineDrawing.js';
@@ -100,36 +101,74 @@ export class MachinationsWindow extends Container {
     }
     this.tileOnBelt = cargo;
 
-    // Same rule as `MachineTile.addMachineFunction`: a gauge counts firings, and a held
-    // value that is not a count has none to show. A `÷½` bubble carries no magazine —
-    // and neither does a `+−3`, because a tube cannot be charged minus three times. The
-    // lower bound is not defensive: a hopper-loaded machine may legitimately hold a
-    // negative, so this is now a case the board can actually reach.
+    // **A bubble does not repeat a value the machine is already stating.**
+    //
+    // A `+` or a `−` stands its operand in its hopper as the carriers themselves
+    // (see `HopperLoad`), so a tube of slugs in here was the same number said a
+    // second time in a notation the machine outside no longer uses — three boxes
+    // in the throat and three slugs in the bubble, and nothing to tell the reader
+    // they were one value rather than two. That is the same redundancy that got
+    // `Operand`'s boxes hidden once; the answer both times is to say it once, in
+    // the material. `×` and `÷` hold an `Operand` rather than a hopper load, so
+    // they keep the gauge and are unaffected.
+    //
+    // **The machine is asked rather than the operator being re-derived here.**
+    // `MachineTile.hopperLoaded` is the one answer to what a machine is doing with
+    // its operand, and a second copy of `HOPPER_LOADED` in this file is exactly
+    // how the two drift.
+    //
+    // Same rule as `MachineTile.addMachineFunction` for the rest of it: a gauge
+    // counts firings, and a held value that is not a count has none to show. A `÷½`
+    // bubble carries no magazine — and neither did a `+−3`, because a tube cannot be
+    // charged minus three times. The lower bound was never defensive: a hopper-loaded
+    // machine may legitimately hold a negative, which is now moot here because a
+    // hopper-loaded machine gets no magazine at all.
     const held = this.machineFunction?.number;
-    this.magazine = Number.isInteger(held) && held >= 1 ? this._buildMagazine() : null;
+    const states = machineTile?.hopperLoaded ?? false;
+
+    this.magazine = !states && Number.isInteger(held) && held >= 1 ? this._buildMagazine() : null;
   }
 
   // ------------------------------------------------------------------- cargo
   //
-  // A `Tile` hangs from its top-left corner; a `Consist` stands on the deck at
-  // the **centre** of its row. Every sequence in here is written in terms of a
-  // left edge and a width, so the two origins are reconciled once, here, rather
-  // than at each `tween` — and a tween has to be given the object's own `x`,
-  // which is why `xForLeft` exists as well as `leftOf`.
+  // **Three origins, reconciled once.** A `Tile` hangs from its top-left corner;
+  // a `Consist` stands on the deck at the **centre** of its row; a bare `Crate`
+  // stands on the deck at the centre of *itself*. Every sequence in here is
+  // written in terms of a left edge and a width, so the three are reconciled
+  // here rather than at each `tween` — and a tween has to be given the object's
+  // own `x`, which is why `xForLeft` exists as well as `leftOf`.
+  //
+  // **The bare crate is the newest of the three and the least obvious.** It is
+  // not a `Tile` — no `unitSize`, no top-left origin — and it only ever turns up
+  // once something takes a `Consist` apart and handles the members one kind at a
+  // time, which is what `MultiplicationWindow` does. Answering it here rather
+  // than in that class keeps one answer to "where is this thing's left edge",
+  // and it is purely additive: nothing else in this folder has ever handed a
+  // bare `Crate` to these.
   static isRow(cargo) {
     return cargo instanceof Consist;
   }
 
+  static isCrate(cargo) {
+    return cargo instanceof Crate;
+  }
+
   static widthOf(cargo) {
-    return this.isRow(cargo) ? cargo.consistWidth : cargo.unitSize;
+    if (this.isRow(cargo)) return cargo.consistWidth;
+    if (this.isCrate(cargo)) return Crate.WIDTH;
+    return cargo.unitSize;
   }
 
   static leftOf(cargo) {
-    return this.isRow(cargo) ? cargo.x - cargo.consistWidth / 2 : cargo.x;
+    if (this.isRow(cargo)) return cargo.x - cargo.consistWidth / 2;
+    if (this.isCrate(cargo)) return cargo.x - Crate.WIDTH / 2;
+    return cargo.x;
   }
 
   static xForLeft(cargo, left) {
-    return this.isRow(cargo) ? left + cargo.consistWidth / 2 : left;
+    if (this.isRow(cargo)) return left + cargo.consistWidth / 2;
+    if (this.isCrate(cargo)) return left + Crate.WIDTH / 2;
+    return left;
   }
 
   // Whether the thing on the belt is a whole row. The one question that changes
@@ -139,10 +178,12 @@ export class MachinationsWindow extends Container {
   }
 
   // Standing on the belt's top edge, from each kind's own origin — a row's
-  // origin *is* the deck, a tile's is its top-left corner a tile-height above
-  // it. Shared by both sequences, which is why it is here and not in each.
+  // origin *is* the deck and so is a crate's, where a tile's is its top-left
+  // corner a tile-height above it. Shared by every sequence, which is why it is
+  // here and not in each.
   _restY(cargo) {
-    return MachinationsWindow.isRow(cargo) ? this.conveyorBeltY : this.conveyorBeltY - cargo.unitSize;
+    if (MachinationsWindow.isRow(cargo) || MachinationsWindow.isCrate(cargo)) return this.conveyorBeltY;
+    return this.conveyorBeltY - cargo.unitSize;
   }
 
   _standOn(cargo, left) {
@@ -195,6 +236,14 @@ export class MachinationsWindow extends Container {
 
   // Subclasses call this as each output leaves the machinery, so the gauge
   // empties in step with the work rather than all at once at the end.
+  //
+  // **A no-op when there is no gauge, and that is the whole of how `+` and `−`
+  // stopped discharging one.** The call sites in `AdditionWindow` are unchanged
+  // and deliberately so: a box that leaves the extruder still costs the machine a
+  // charge whatever notation the bubble happens to be keeping, so the sequence
+  // goes on saying it and this decides whether there is anything to say it *to*.
+  // Stripping the calls instead would have put the rule in two places and made
+  // `DivisionWindow` — which runs `_extrude` — quietly stop spending its own.
   spendCharge() {
     if (this.magazine) this.magazine.spend();
   }

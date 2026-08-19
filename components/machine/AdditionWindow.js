@@ -287,6 +287,12 @@ export class AdditionWindow extends MachinationsWindow {
     // A box that cancels is still a box the machine made, so it costs a charge
     // exactly like one that survives. This is what makes `[1,1] − 3` spend all
     // three.
+    //
+    // **A no-op on this window as it is currently drawn**, because a `+` or a `−`
+    // states what it holds in its hopper and so carries no gauge in here to spend
+    // — see `MachinationsWindow`'s constructor. The call stays because the *fact*
+    // is about the machine and not about the drawing: whatever the bubble shows,
+    // this is where a charge goes.
     this.spendCharge();
 
     await new Promise((resolve) => setTimeout(resolve, AdditionWindow.CANCEL_HOLD_MS));
@@ -385,7 +391,10 @@ export class AdditionWindow extends MachinationsWindow {
       dropped.push(unit);
 
       // 3) that unit cost the machine a charge, so a slug leaves the gauge the
-      // moment it lands.
+      // moment it lands — on a window that has one. A `+` or a `−` does not:
+      // it states what it holds in its hopper, and the bubble no longer repeats
+      // it. `DivisionWindow` runs this same loop and does still keep a gauge,
+      // which is why the call is here rather than removed.
       this.spendCharge();
 
       // 4) ...then everything dropped so far (this one included) animates

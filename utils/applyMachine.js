@@ -133,8 +133,14 @@ export function applyMachineDivision(unitTile, machineTile, { showMachinationWin
   });
 }
 
-// Shows a MultiplicationWindow whose claw stamps out the machine's number of
-// fresh UnitTiles from the input tile before closing.
+// Shows a MultiplicationWindow, whose press swallows what arrives and runs off the
+// machine's number of copies of it before closing. Same shape as the other three
+// paths — the window owns the sequence and this only places it.
+//
+// It takes a row as well as a carrier now, feeding a `Consist` through one **kind**
+// at a time, so this function is no longer the single-tile-only path it was. What it
+// returns still means two things depending on which it got — see the note on
+// `applyMachineSubtraction`, which has the same split for the same reason.
 export function applyMachineMultiplication(unitTile, machineTile, { showMachinationWindow = true } = {}) {
   const stage = machineTile.parent;
 

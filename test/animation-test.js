@@ -1,5 +1,7 @@
 import { Application, Container } from 'pixi.js';
+import { Consist } from '../components/schematics/Consist.js';
 import { MachineTile } from '../components/machine/MachineTile.js';
+import { MultiplicationWindow } from '../components/machine/MultiplicationWindow.js';
 import { MachineFunction } from '../components/machine/MachineFunction.js';
 import { ValueTile } from '../components/units/ValueTile.js';
 import { VariableTile } from '../components/units/VariableTile.js';
@@ -13,14 +15,20 @@ import { theme } from '../theme.js';
 // (window, dropped/stamped tiles, output row) in one shot and replay it.
 //
 // `createInput` decides what gets fed in, which is how the variable rig checks
-// that MultiplicationWindow's `new tile.constructor(...)` stamping preserves
+// that MultiplicationWindow's `new tile.constructor(...)` cloning preserves
 // the tile's class rather than quietly producing blanks.
+//
+// **`createCargo` is the other kind of feed, and it is a whole row.** A rig that
+// declares one skips `checkMachineAdjacency` entirely and hands the cargo straight
+// to the window — see `spawnRig`. That is the case the retired claw could never
+// take, and the reason the claw is retired. The `×` rig is the one that uses it.
 //
 // **The addition rig no longer carries a magazine.** A `+` or a `−` loads its
 // operand into its hopper as the carriers themselves — see `HopperLoad` — so the
 // `+3` below stands three units in its throat and its plate reads `+` alone. The
-// two `×` rigs are unchanged and still show a tube, which is what the magazine
-// path is now for.
+// two `×` rigs still show a tube, which is what the magazine path is now for —
+// and the row rig is the only one that shows it being **refilled**, between the
+// units section and the crate section.
 const RIGS = [
   {
     buttonId: 'reset-addition',
@@ -30,13 +38,39 @@ const RIGS = [
     y: 380,
     createInput: (stage) => new ValueTile(stage, { value: 5 }),
   },
+  // **The multiplication rig is a whole row, because a row is what the conveyor
+  // actually carries.** It was a single `ValueTile`, which the variable rig beside it
+  // already covers the interesting half of; this is the case the retired claw could
+  // never take at all.
+  //
+  // `{ crates: 3, units: 2 } × 3` is the press with both of its halves loaded. The
+  // units go in first (a `Consist` lays crates left and units right, and it is fed
+  // rightward), three firings run off a copy of that section each, the **gauge
+  // refills**, and then the three crates go through the same way. Fifteen boxes out,
+  // reading `9x + 6`, laid out crates-left and units-right with nothing sorting them.
+  //
+  // It is also the only place a **bare `Crate`** goes through a window. A crate is not
+  // a `Tile`, so it cannot be cloned by class the way the two tile rigs are; if
+  // `_cloneOf` ever loses its crate case this is the rig that shows blanks.
+  //
+  // **It deliberately overflows.** Fifteen boxes is 480px of output, and the 20px
+  // `COPY_GAP` the press opens between sets adds five more, so about 580px is trying
+  // to stand in a bubble 320 wide against an exit face at roughly x=127 — five or six
+  // boxes are visible and the rest are cut by the belt mask as they are made. The
+  // input row is clipped on the left at the start for the same reason. That is the
+  // bubble's known size gap (see the rough edges), and a rig that runs into it is more
+  // useful than one sized to avoid it.
   {
     buttonId: 'reset-multiplication',
     operator: '×',
     number: 3,
     x: 760,
     y: 380,
-    createInput: (stage) => new ValueTile(stage, { value: 5 }),
+    createCargo: (stage) => {
+      const row = new Consist(stage, { label: 'x' });
+      row.setContents({ crates: 3, units: 2 });
+      return row;
+    },
   },
   {
     buttonId: 'reset-variable',
@@ -99,7 +133,7 @@ setTextResolution(app.renderer.resolution, app.stage);
 app.renderer.on('resize', () => setTextResolution(app.renderer.resolution, app.stage));
 watchDevicePixelRatio(app);
 
-function spawnRig({ operator, number, x, y, createInput }) {
+function spawnRig({ operator, number, x, y, createInput, createCargo }) {
   const container = new Container();
   container.x = x;
   container.y = y;
@@ -108,6 +142,22 @@ function spawnRig({ operator, number, x, y, createInput }) {
   const machineTile = new MachineTile(app.stage);
   container.addChild(machineTile);
   machineTile.addMachineFunction(new MachineFunction({ operator, number }));
+
+  // **A row is handed straight to the window.** `checkMachineAdjacency` only walks a
+  // single `Tile` in — it reads `unitSize` and reparents into `contentLayer`, and a
+  // `Consist` has neither — and it is deprecated besides. `SchematicScene` does that
+  // walk itself with a mask and a stop line; a harness whose whole subject is the
+  // bubble does not need to, so the window is built and run directly, the same way
+  // `applyMachineMultiplication` builds it.
+  if (createCargo) {
+    const bubble = new MultiplicationWindow(app.stage, createCargo(app.stage), machineTile);
+    bubble.x = machineTile.x + machineTile.unitSize / 2 - MultiplicationWindow.WIDTH / 2;
+    bubble.y = machineTile.y - MultiplicationWindow.HEIGHT;
+    container.addChild(bubble);
+    bubble.showMachinations();
+
+    return { container, machineTile, inputTile: null };
+  }
 
   const inputTile = createInput(app.stage);
   inputTile.x = -inputTile.unitSize;
@@ -124,7 +174,9 @@ function resetRig(config) {
 
   const rig = spawnRig(config);
   rigsByButtonId.set(config.buttonId, rig);
-  checkMachineAdjacency(rig.inputTile, new Set([rig.machineTile]));
+  // A row rig has already started its own sequence; there is no loose carrier
+  // standing beside the machine for adjacency to notice.
+  if (rig.inputTile) checkMachineAdjacency(rig.inputTile, new Set([rig.machineTile]));
 }
 
 // A machine and nothing else — no input, no adjacency check, so it never runs.

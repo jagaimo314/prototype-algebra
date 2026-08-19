@@ -74,19 +74,23 @@ let request = REQUESTS[0];
 let index = 0;
 
 // **How many cells are open is the request's to say, not the board's.** A lesson about
-// which machine wants one station; one about order wants two; the four-machine chain wants
-// four. Surplus cells stay as plain conveyor rather than coming off the end.
+// which machine wants one station; one about order wants two. Surplus cells stay as plain
+// conveyor rather than coming off the end.
 //
-// **The tally is off, and that is what buys the fourth station.** The wall stands in the
-// sheet's right-hand column, which costs the run two cells — nine cells is four stations,
-// seven is three — so a four-machine request and the scale cannot both fit on this board.
-// `cells` is fixed when the scene is built and `TALLY.x` is a fixed place on the sheet, so
-// this is a decision for the whole page rather than per request: making it a request's to
-// say means `load` would have to rebuild the run, the segments, the stations and the
-// dropzones. What is lost is the discharge — a crate no longer opens at the wall into the
-// units its legend claims — and grading is unaffected, because it reads
-// `SchematicScene.contents` and never the scale.
-const schematic = new SchematicScene(app.stage, { request, closable: true, tally: false });
+// **The tally is on, and it costs the fourth station.** The wall stands in the sheet's
+// right-hand column, which takes the run from nine cells to seven — four stations to
+// three — so the scale and a four-machine chain cannot both fit on this board. `cells` is
+// fixed when the scene is built and `TALLY.x` is a fixed place on the sheet, so this is a
+// decision for the whole page rather than per request: making it a request's to say means
+// `load` would have to rebuild the run, the segments, the stations and the dropzones.
+//
+// **It is on because two of the requests are about resolving an unknown**, and resolving
+// is a thing the board *does* rather than a thing it grades — the crate opens at the bore
+// into exactly the number of boxes its legend claims, and the answer is counted onto the
+// scale instead of taken on trust. Nothing in `requests.js` asks for more than two
+// stations, so the third is spare and the trade is free. Grading is unaffected either way:
+// it reads `SchematicScene.contents` and never the scale.
+const schematic = new SchematicScene(app.stage, { request, closable: true, tally: true });
 focusLayer.addChild(schematic);
 
 // ------------------------------------------------------------- the transition
@@ -184,8 +188,26 @@ async function lower() {
 // ------------------------------------------------------------------ the loop
 
 counter.on('docketopened', lift);
-schematic.on('schematicclosed', lower);
 counter.on('docketdelivered', deliver);
+
+// **Coming back from the drawing is the moment the delivery has to be taught**,
+// and it is the one moment neither scene can spot on its own: `CounterScene` does
+// not know the schematic exists and `SchematicScene` does not know who asked. This
+// file knows both, which is exactly the seam the hint belongs in.
+//
+// **Once, ever.** It latches rather than reading the request each time, so a retry
+// on the same request does not ask again — by the second return the player has
+// made the delivery once or chosen not to, and either way they have been told.
+let deliveryHinted = false;
+
+schematic.on('schematicclosed', async () => {
+  await lower();
+
+  if (deliveryHinted || !request.showTutorial) return;
+
+  deliveryHinted = true;
+  counter.hintDelivery();
+});
 
 // Handing it over is the only commit in the game. Everything before it is
 // reversible; this is not, which is why it is a deliberate drag across the desk

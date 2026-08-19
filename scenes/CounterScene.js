@@ -3,12 +3,13 @@ import { Background } from '../components/booth/Background.js';
 import { Booth } from '../components/booth/Booth.js';
 import { Desk } from '../components/booth/Desk.js';
 import { Customer } from '../components/booth/Customer.js';
+import { DeliveryHint } from '../components/booth/DeliveryHint.js';
 import { Docket } from '../components/booth/Docket.js';
 import { Monitor } from '../components/booth/Monitor.js';
 import { RequestBubble } from '../components/booth/RequestBubble.js';
 import { tween } from '../utils/animate.js';
 import { theme } from '../theme.js';
-import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, MONITOR } from '../layout.js';
+import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, MONITOR, DELIVERY_HINT } from '../layout.js';
 
 // The room: a service window with somebody at it, a desk, and one docket lying
 // on the desk.
@@ -79,6 +80,13 @@ export class CounterScene extends Container {
     this.monitor.position.set(MONITOR.x, MONITOR.baseY);
     this.addChild(this.monitor);
 
+    // **Under the docket**, so a docket being dragged passes over the arrow that
+    // asked for the drag rather than under it. Built once and kept for the
+    // scene's life — unlike the docket, which is thrown away every attempt —
+    // because it is about the *gesture* and not about any one sheet of paper.
+    this.deliveryHint = new DeliveryHint(DELIVERY_HINT);
+    this.addChild(this.deliveryHint);
+
     // The docket lives above the desk, and is replaced often enough to deserve a
     // layer of its own.
     this._docketLayer = new Container();
@@ -102,6 +110,12 @@ export class CounterScene extends Container {
   // them, because there is nothing to fill in until there is a request.
   async present(request) {
     this._request = request;
+
+    // **Whether this request teaches.** Read here rather than passed separately,
+    // because a request is already the thing that says what this attempt is, and
+    // a room that had to be told twice could be told two different things. Only
+    // the first request sets it; see `requests.js`.
+    this._tutorial = Boolean(request.showTutorial);
 
     this.bubble.setRequest(request);
     this.bubble.visible = true;
@@ -129,14 +143,54 @@ export class CounterScene extends Container {
     this._docket.alpha = 0;
     this._docketLayer.addChild(this._docket);
 
-    this._docket.on('dockettapped', () => this.emit('docketopened', this._docket));
+    // **The pulse has done its job the moment the docket is opened**, so it stops
+    // here rather than waiting to be told. A hint that outlived the action it
+    // asked for would be asking for it again.
+    this._docket.on('dockettapped', () => {
+      this._docket?.stopPulse();
+      this.emit('docketopened', this._docket);
+    });
+
+    // Picking the docket up is the delivery gesture beginning, so the arrow has
+    // said everything it has to say — on `pointerdown` rather than on the drop,
+    // because a hint still lying there under a docket in flight is a hint the
+    // player has already acted on.
+    this._docket.on('pointerdown', () => this.deliveryHint.stop());
+
     this._docket.on('tiledragend', this._onDocketDropped, this);
 
-    return tween(this._docket, { alpha: 1 }, CounterScene.HANDOVER_MS);
+    const arriving = tween(this._docket, { alpha: 1 }, CounterScene.HANDOVER_MS);
+
+    // **A retry gets the ring back.** The player still has to open the docket,
+    // and this is the request that says they may not know that yet. The delivery
+    // arrow is not restarted with it — `booth.js` shows that one exactly once, on
+    // the first return from the drawing.
+    if (this._tutorial) arriving.then(() => this._docket?.pulse());
+
+    return arriving;
+  }
+
+  // **The drag the room does not otherwise teach.** Called by `booth.js` the first
+  // time the player comes back from the schematic, and only for a request that
+  // asked to teach — the scene cannot decide this itself, because it does not know
+  // the drawing exists, let alone that somebody has just returned from it.
+  hintDelivery() {
+    if (!this._tutorial) return;
+    this.deliveryHint.drift();
+  }
+
+  _clearHints() {
+    this._docket?.stopPulse();
+    this.deliveryHint.stop();
   }
 
   _clearDocket() {
     if (!this._docket || this._docket.destroyed) return;
+
+    // Before the destroy, not after: the ring's loop breaks on `destroyed` at its
+    // next beat, but a tween already in flight would go on writing to a destroyed
+    // Graphics for the rest of that beat.
+    this._docket.stopPulse();
 
     this._docket.removeFromParent();
     this._docket.destroy({ children: true });
@@ -159,6 +213,7 @@ export class CounterScene extends Container {
   // wrong; nothing here says why.
 
   async accept() {
+    this._clearHints();
     this._docket.eventMode = 'none';
     this._docket.setColor(theme.correct);
 
@@ -179,6 +234,7 @@ export class CounterScene extends Container {
   // clean docket comes back out. Nothing explains the refusal, so the only place
   // to look for the reason is the drawing.
   async refuse() {
+    this._clearHints();
     this._docket.eventMode = 'none';
     this._docket.setColor(theme.incorrect);
 

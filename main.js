@@ -1,10 +1,11 @@
-import { Application, Container, Graphics, Rectangle } from 'pixi.js';
-import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
+import { Application, Container, Graphics, Rectangle, Sprite, Text } from 'pixi.js';
+import { setTextResolution, textResolution, watchDevicePixelRatio } from './utils/resolution.js';
+import { loadArtwork, withArtwork } from './utils/artwork.js';
 import { tween } from './utils/animate.js';
 import { theme } from './theme.js';
 import { BOARD } from './layout.js';
 
-// The front door, and for now nothing else: an empty table with one way in.
+// The front door: a splash image and one way in.
 //
 // This page used to be the game — a single machine station playing the levels in
 // `puzzles.js`, with a `Panel` of slots beside it and a verdict washed over the
@@ -12,19 +13,29 @@ import { BOARD } from './layout.js';
 // keeping a second, older board around meant two answers to every question about
 // how the game works, and the older one was the one behind `index.html`.
 //
-// What replaces it is a **start screen**, and this is the placeholder for it: the
-// board's own stock and ink, one control, no words. The button is built here at
-// module scope rather than in `components/` because a start screen is not a
-// component yet — it is one shape and a destination, and the moment it becomes a
-// screen (a title, a chapter list, whatever gets stood up next) it earns a class
-// of its own.
+// What replaces it is a **start screen**: `SplashScreen.png` (the title, the
+// tagline and a look at the belt, all painted rather than drawn — the same split
+// `components/booth/` makes, and for the same reason: this page is a poster, not
+// a drawing) with a `START` button standing in the space the art leaves open
+// between its tagline and its illustration. The board's line-art "almost no
+// words" rule is the sheet's rule, not this page's — a splash screen is
+// conventionally read at a glance and the art already carries a title, so the
+// button says what it does.
+
+const SPLASH_TEXTURE = '/assets/SplashScreen.png';
 
 const START = {
   width: 200,
-  height: 88,
-  radius: 14,
+  height: 72,
+  radius: 12,
   outline: 2.4,
-  glyph: 30, // height of the play triangle; its width follows from it
+  fontSize: 24,
+  letterSpacing: 3,
+  // Sits in the gap the artwork leaves between its tagline and the machine
+  // illustration below it — see SplashScreen.png. Centred on the board's own
+  // centre horizontally; the vertical offset is the only number here that is
+  // about the *image* rather than the board.
+  y: 480,
   hoverScale: 1.04,
   hoverMs: 140,
 };
@@ -44,6 +55,31 @@ document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
 
+// Awaited before the stage is built, the same reason booth.js awaits the room's
+// artwork: without it the button would appear on a blank page first and the
+// splash a frame or two late.
+await loadArtwork(SPLASH_TEXTURE);
+
+// ------------------------------------------------------------------- splash
+
+// Fills the board the way `Background` fills the booth's window: cover, not
+// contain, anchored so nothing the layout depends on can end up off-centre.
+// The source is close enough to the board's own 8:5 ratio (1586x992 against
+// 1280x800) that cover crops almost nothing either way.
+function createSplash() {
+  const layer = new Container();
+
+  withArtwork(layer, SPLASH_TEXTURE, function (texture) {
+    const sprite = new Sprite(texture);
+    sprite.anchor.set(0.5);
+    sprite.position.set(BOARD.width / 2, BOARD.height / 2);
+    sprite.scale.set(Math.max(BOARD.width / texture.width, BOARD.height / texture.height));
+    this.addChild(sprite);
+  });
+
+  return layer;
+}
+
 // Authored about its own centre, so the hover grows it from the middle and the
 // board only has to say where the middle is.
 function createStartButton() {
@@ -55,19 +91,22 @@ function createStartButton() {
     .stroke({ width: START.outline, color: theme.line, join: 'round' });
   button.addChild(plate);
 
-  // A triangle rather than a caption: the board carries no words, and the screen
-  // that opens it should not be the one place that does. Nudged left of its own
-  // centre by a third of its reach, so the *body* of it reads as centred rather
-  // than its bounding box.
-  const half = START.glyph / 2;
-  const reach = START.glyph * 0.86;
-  const glyph = new Graphics()
-    .moveTo(-reach / 3, -half)
-    .lineTo(reach * (2 / 3), 0)
-    .lineTo(-reach / 3, half)
-    .closePath()
-    .fill(theme.line);
-  button.addChild(glyph);
+  const label = new Text({
+    text: 'START',
+    resolution: textResolution(),
+    style: {
+      fontFamily: 'Arial',
+      fontWeight: 'bold',
+      fontSize: START.fontSize,
+      letterSpacing: START.letterSpacing,
+      fill: theme.line,
+    },
+  });
+  label.anchor.set(0.5);
+  // The letter-spacing pushes the glyphs right of centre; nudge back so the
+  // *word* reads centred rather than its bounding box.
+  label.position.set(-START.letterSpacing / 2, 0);
+  button.addChild(label);
 
   button.eventMode = 'static';
   button.cursor = 'pointer';
@@ -81,8 +120,10 @@ function createStartButton() {
   return button;
 }
 
+app.stage.addChild(createSplash());
+
 const start = createStartButton();
-start.position.set(BOARD.width / 2, BOARD.height / 2);
+start.position.set(BOARD.width / 2, START.y);
 app.stage.addChild(start);
 
 // ------------------------------------------------------------ stage scaling
@@ -105,8 +146,8 @@ function fitStage() {
     app.screen.height / scale,
   );
 
-  // Nothing on this page is text yet, but this walk is what every other page
-  // does at this point and a title will land here soon enough.
+  // The START label bakes to a texture at the renderer's resolution and never
+  // sees the stage's scale on its own — see utils/CLAUDE.md's resolution note.
   setTextResolution(app.renderer.resolution * scale, app.stage);
 }
 

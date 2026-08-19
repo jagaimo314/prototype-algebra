@@ -66,8 +66,10 @@ app.stage.eventMode = 'static';
 // **`machinations` is on here and nowhere else.** The live pages leave it off —
 // a bubble over every machine on a four-station run is a lot of interruption for
 // a board whose argument is that the run is legible — but showing the work is
-// exactly what this page is for. A `+` plays `AdditionWindow`; a `×` is still
-// the base bubble's three dots.
+// exactly what this page is for. Both of this page's operators now play their own
+// machinery: a `+` plays `AdditionWindow`, and a `×` plays `MultiplicationWindow`,
+// whose press clones the row one kind at a time. That matters here more than
+// anywhere, since the whole question this page asks is which of the two ran first.
 const schematic = new SchematicScene(app.stage, {
   request: REQUEST,
   cells: CELLS,

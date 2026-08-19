@@ -1,5 +1,6 @@
 import { Graphics } from 'pixi.js';
 import { Tile } from '../Tile.js';
+import { tween } from '../../utils/animate.js';
 import { theme } from '../../theme.js';
 
 // The one thing on the desk: the work order, drawn as the drawing it opens.
@@ -39,10 +40,96 @@ export class Docket extends Tile {
   static BORDER_INSET = 5;
   static OUTLINE_WIDTH = 1.6;
 
+  // **The attention ring, for the first request only.** A rounded outline the
+  // docket's own shape, standing off it far enough not to read as a second
+  // border, that swells outward and fades — the same statement `VariableLegend`
+  // and `SignalMast` both make, which is what a pulse means everywhere else on
+  // this board.
+  //
+  // It is on the `Docket` rather than in a component of its own for the reason
+  // the legend's ring is on the legend: it is a ring around *this* thing, it
+  // travels with it, and it is destroyed with it — and the docket is remade for
+  // every attempt, so anything holding a separate ring would have to track that.
+  //
+  // **The room says "touch this" by register and not by decoration**, and that is
+  // still the design (the docket is the only line-art object in a blocked-colour
+  // room). This does not replace it — it is a tutorial affordance the request has
+  // to ask for, and no request but the first one does.
+  static PULSE = { spread: 10, scale: 1.16, ms: 620, gapMs: 340, alpha: 0.85 };
+  static PULSE_WIDTH = 2.4;
+  static PULSE_CORNER = 4;
+
   constructor(stage) {
     super(stage, { unitSize: Docket.SIZE, color: theme.sheet });
 
     this._pressedAt = null;
+    this._pulsing = false;
+
+    // A sibling of the visual, not part of it: `Tile.setColor` clears and
+    // repaints `_visual` to wash the docket with a verdict, and the ring must
+    // survive that untouched.
+    this._ring = this._buildRing();
+  }
+
+  // Authored about the docket's own centre so `scale` grows it outward from the
+  // middle — the same reason `convertVariable` swaps a carrier's pivot before
+  // pulsing it, solved here by drawing about the centre in the first place
+  // rather than by moving anything.
+  _buildRing() {
+    const { spread } = Docket.PULSE;
+    const half = this.unitSize / 2;
+    const reach = half + spread;
+
+    const ring = new Graphics()
+      .roundRect(-reach, -reach, reach * 2, reach * 2, Docket.PULSE_CORNER)
+      .stroke({ width: Docket.PULSE_WIDTH, color: theme.sheet });
+
+    ring.position.set(half, half);
+    ring.alpha = 0;
+    ring.eventMode = 'none';
+    this.addChild(ring);
+
+    return ring;
+  }
+
+  get pulsing() {
+    return this._pulsing;
+  }
+
+  // Rings until something stops it. **Deliberately open-ended** — the pulse is
+  // asking for an action, so it runs until the action happens rather than for a
+  // count of beats nobody chose; `CounterScene` stops it the moment the docket is
+  // tapped.
+  //
+  // Idempotent, so a caller may ask without first asking whether it is already
+  // going, and it checks `destroyed` on every beat because the docket is thrown
+  // away and remade for every attempt and a loop outliving its drawing would
+  // tween a dead object.
+  async pulse() {
+    if (this._pulsing) return;
+    this._pulsing = true;
+
+    const { scale, ms, gapMs, alpha } = Docket.PULSE;
+
+    while (this._pulsing && !this.destroyed) {
+      this._ring.scale.set(1);
+      this._ring.alpha = alpha;
+
+      await Promise.all([
+        tween(this._ring.scale, { x: scale, y: scale }, ms),
+        tween(this._ring, { alpha: 0 }, ms),
+      ]);
+
+      if (!this._pulsing || this.destroyed) break;
+      await wait(gapMs);
+    }
+
+    if (!this.destroyed) this._ring.alpha = 0;
+  }
+
+  stopPulse() {
+    this._pulsing = false;
+    if (!this.destroyed) this._ring.alpha = 0;
   }
 
   // Paper in `color` and ink on top of it, so Tile's own setColor washes the
@@ -118,4 +205,10 @@ export class Docket extends Tile {
   centre() {
     return { x: this.x + this.unitSize / 2, y: this.y + this.unitSize / 2 };
   }
+}
+
+// A bare wait. `utils/animate.js` has no equivalent, and one line here is cheaper
+// than a second export nothing else asks for — the same call `SignalMast` makes.
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

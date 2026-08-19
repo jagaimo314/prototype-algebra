@@ -140,6 +140,10 @@ export class Tally extends Container {
     this.count = 0;
     this._dropped = 0;
 
+    // What this run is asked for, when a caller says. Null means the readout
+    // quotes the rating instead — see `setTarget`.
+    this.target = null;
+
     // The mechanism and the scale first — `_buildPan` masks the post, so it has
     // to come after the post exists.
     this._drawMechanism();
@@ -309,13 +313,36 @@ export class Tally extends Container {
     this._updateReadout();
   }
 
+  // **What the scale is *asked* for, as against what it is rated to hold.**
+  //
+  // These were deliberately one number: the readout counted towards `capacity`
+  // and `admit` refused past it, so the figure under the foot was always the
+  // figure being enforced. A request with a `resolve` on it introduces a second,
+  // genuinely different quantity — how many boxes the customer asked for — and
+  // that is what the player needs to see the pile filling towards. `0/7` is a
+  // goal; `0/15` is a rating, and a rating is not what the run is about.
+  //
+  // **The two must not be merged by lowering `capacity` to it.** A wrong answer
+  // routinely lands *more* than was asked for, and `admit` throws past capacity
+  // rather than drawing off the sheet — so a scale rated at the target would
+  // crash the run on the first over-answer instead of showing it. Enforcement
+  // stays on what the paper can draw; the readout states the goal. A pile past
+  // it reads `9/7`, which is the over-answer said plainly.
+  //
+  // `null` restores the rating, which is what a board with no request-stated
+  // target wants.
+  setTarget(target) {
+    this.target = target;
+    this._updateReadout();
+  }
+
   // Re-centred on every change: `0/15` and `10/15` are different widths, and a
   // readout that shifts as it fills reads as the pile moving.
   _updateReadout() {
     if (!this._readout) return;
 
     const { gap, glyph } = Tally.READOUT;
-    this._readoutText.text = `${this.count}/${this.capacity}`;
+    this._readoutText.text = `${this.count}/${this.target ?? this.capacity}`;
 
     const width = this._readoutText.width + gap + glyph;
     this._readoutText.x = Math.round(this.postX - width / 2);

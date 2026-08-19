@@ -9,6 +9,7 @@ import { MachineFunction } from '../components/machine/MachineFunction.js';
 import { MachinationsWindow } from '../components/machine/MachinationsWindow.js';
 import { AdditionWindow } from '../components/machine/AdditionWindow.js';
 import { DivisionWindow } from '../components/machine/DivisionWindow.js';
+import { MultiplicationWindow } from '../components/machine/MultiplicationWindow.js';
 import { SubtractionWindow } from '../components/machine/SubtractionWindow.js';
 import { Crate } from '../components/units/Crate.js';
 import { Consist } from '../components/schematics/Consist.js';
@@ -24,6 +25,7 @@ import { SignalMast } from '../components/machine/SignalMast.js';
 import { tween } from '../utils/animate.js';
 import { openCarrier, retireCarrier, spendLegend } from '../utils/convertVariable.js';
 import { nextOperation, foldedNumber } from '../utils/precedence.js';
+import { valueOf } from '../utils/request.js';
 import {
   BOARD,
   GRID_UNIT_SIZE,
@@ -146,7 +148,12 @@ export class SchematicScene extends Container {
       throw new Error('The ledger and the tally both take the sheet\'s right-hand column; pick one');
     }
 
-    this._machinations = machinations;
+    // The page's default. **Whether a bubble plays is the request's to say** —
+    // see `load` — and this is only what a request that does not say gets. Unlike
+    // the tally it costs the board nothing structurally, so there is no reason it
+    // could not vary per request; it is an option here purely so a harness can
+    // turn every bubble on without editing a request list.
+    this._machinationsDefault = machinations;
 
     // Tile follows a drag with a listener on the **stage**, not on itself, so
     // every tile this scene builds needs the stage handed to it.
@@ -554,10 +561,17 @@ export class SchematicScene extends Container {
   // board that kept its first legend would greet every later request with a
   // claim already made and never state it again.
   //
-  // It is hidden outright when no crate appears on either side of the request. A
-  // key for something that is not on the paper is worse than no key: the third
-  // lesson is about the order two machines run in, and an unknown standing in
-  // the corner of it is a question nobody asked.
+  // It is hidden outright when no crate appears on either side of the request, or
+  // when the request is not being resolved. A key for something that is not on
+  // the paper is worse than no key: the third lesson is about the order two
+  // machines run in, and an unknown standing in the corner of it is a question
+  // nobody asked. The same is true of what an unknown is *worth* on a request
+  // that never opens one — a crate never reaches the wall, so a number in the
+  // corner would be answering a question this request doesn't ask, on a board
+  // whose whole third lesson is that the two shapes can be told apart without it.
+  // `unknownWorth` still reads off this legend regardless — grading needs the
+  // number whether or not it is drawn — so the legend is still built with the
+  // right claim, only kept off the paper.
   _buildVariableLegend() {
     this.variableLegend?.removeFromParent();
     this.variableLegend?.destroy({ children: true });
@@ -568,8 +582,10 @@ export class SchematicScene extends Container {
       ...(this._request.label === undefined ? {} : { symbol: this._request.label }),
     });
 
-    this.variableLegend.visible =
+    const hasCrate =
       (this._request.in?.crates ?? 0) > 0 || (this._request.out?.crates ?? 0) > 0;
+
+    this.variableLegend.visible = hasCrate && (this._request.resolve ?? true);
 
     // Measured off the **drawn row**, not the container's bounds: a legend
     // reserves padding around itself for the attention ring, which is invisible
@@ -635,6 +651,19 @@ export class SchematicScene extends Container {
     // legend is what the run will spend when a crate reaches the wall.
     this._setOfferedStations(request.stations ?? this._defaultStations);
     this._buildVariableLegend();
+
+    // **Whether this request is resolved, or only built.** See `_setResolving`.
+    // It has to come after the legend, because what the scale is asked for is
+    // stated in units and a crate is only worth something once the legend says
+    // so.
+    this._setResolving(request);
+
+    // **Whether a machine shows its working.** Read here rather than held from the
+    // constructor so a lesson can ask for the bubble and the ones after it can
+    // decline: the first sight of an operator wants the mechanism spelled out, and
+    // the fourth time the player meets it the bubble is a delay. Costs the board
+    // nothing either way — unlike the tally, there is no geometry riding on it.
+    this._machinations = request.machinations ?? this._machinationsDefault;
 
     this._clearPlaced();
     this._buildTray(request.tray ?? []);
@@ -718,6 +747,39 @@ export class SchematicScene extends Container {
     this.stations.forEach((station, i) => {
       station.offered = i >= from && i < from + offered;
     });
+  }
+
+  // **Whether this request is resolved, or only built.**
+  //
+  // `resolve: false` takes the whole far side of the equation off the paper —
+  // the rule, the bore and the scale behind it, all of which are one `Tally` —
+  // and the run simply ends at the exit cell. `resolve: true` puts them back and
+  // the answer is carried through the bore and counted onto the plate.
+  //
+  // **It is a request's to say, unlike the tally itself.** Whether the board
+  // *has* a scale is fixed when the scene is built, because the wall costs the
+  // run two cells and `load` cannot rebuild the belt, the segments, the stations
+  // and the dropzones. Whether a request *uses* the one that is there costs
+  // nothing: the run is seven cells either way, and the cells the wall paid for
+  // stay paid whether or not it is drawn. So a page opts in to the apparatus and
+  // a request opts in to the act.
+  //
+  // **The default is on**, so a board handed a request that says nothing keeps
+  // the scale it was built with — `game.html` and the harnesses have never said
+  // anything and should not have to start.
+  //
+  // The scale is then asked for exactly what the customer asked for, in boxes:
+  // `valueOf` is the same arithmetic grading does, so the denominator under the
+  // foot and the verdict can never quote two different numbers. A request with
+  // no `out` (the default one) states no target and the readout falls back to
+  // the scale's rating.
+  _setResolving(request) {
+    this._resolving = (request.resolve ?? true) && Boolean(this.tally);
+
+    if (!this.tally) return;
+
+    this.tally.visible = this._resolving;
+    this.tally.setTarget(request.out ? valueOf(request.out, this.unknownWorth) : null);
   }
 
   // What the sheet says an unknown is worth, for whoever is grading. Read off
@@ -837,9 +899,51 @@ export class SchematicScene extends Container {
       this._trayLayer.addChild(machineTile);
       machineTile.addMachineFunction(new MachineFunction(spec));
 
+      // **On the table a machine names what it holds; in the run it draws it.**
+      // A card is a part being chosen, so `+3` is the whole statement — boxes
+      // standing in a throat are a quantity nothing is being done to yet, and on
+      // a 168px card a `+3` stood sixty pixels off the top edge. The material
+      // comes back the moment it is dropped into a cell, where the row is about
+      // to meet it. See `MachineTile.setLoadVisible`.
+      machineTile.setLoadVisible(false);
+
       this._homePositions.set(machineTile, home);
       cardX += CARD.width + CARD.gap;
     }
+  }
+
+  // **Lifting a machine out of the cell it is standing in**, on the first
+  // `pointerdown` after it was placed. The cell opens, the run closes back up, and
+  // from here the drag is indistinguishable from one that started in the tray —
+  // which is the point: `_onMachineDrop` needs no case for where the machine came
+  // from.
+  //
+  // **Nothing is reparented here, and that is load-bearing.** `Tile._onDragStart`
+  // has already run by the time this fires — listeners go in registration order and
+  // `Tile` registers its own in the constructor — and it computed the grab offset
+  // against `this.parent`, which is `runLayer`. Moving the tile to another
+  // container now would leave every `_onDragMove` resolving that offset in a space
+  // it was never measured in, and the machine would jump out from under the cursor.
+  // So it keeps dragging inside `runLayer` and the handover happens on the drop,
+  // where there is no offset left to invalidate.
+  _onPlacedGrab(station) {
+    if (this._driving) return;
+
+    station.machine = null;
+
+    // The mast is a child of the tile, so it would travel with the machine and
+    // still be pointing at a cell it no longer stands in. It is rebuilt by the
+    // next `_placeInCell`, so this is the only place it has to go.
+    station.signal?.removeFromParent();
+    station.signal?.destroy({ children: true });
+    station.signal = null;
+
+    station.zone.visible = station.offered;
+
+    // The cell is open again, so the two belts either side of it become one.
+    this._rebuildSegments();
+    this._recordPlacements();
+    this._syncLever();
   }
 
   _onMachineDrop(machineTile) {
@@ -847,26 +951,66 @@ export class SchematicScene extends Container {
       (candidate) => candidate.offered && !candidate.machine && candidate.zone.accepts(machineTile),
     );
 
-    if (!station) {
-      const home = this._homePositions.get(machineTile);
-      tween(machineTile, { x: home.x, y: home.y }, SchematicScene.RETURN_DURATION_MS);
+    if (station) {
+      this._placeInCell(machineTile, station);
       return;
     }
 
-    this._placeInCell(machineTile, station);
+    this._returnToTray(machineTile);
+  }
+
+  // Back to the card it came off. A machine dropped anywhere that is not an open
+  // station goes home, whether it was dragged out of the tray or off the belt.
+  //
+  // **Two things have to be undone, and only for a machine coming off the belt.**
+  // It is standing in `runLayer`, which is a child of the sheet, while home is a
+  // position in `_trayLayer`, which is a child of the scene — so it needs the
+  // `toGlobal`/`toLocal` round-trip every handover on this board makes, or it
+  // jumps the width of the sheet's own origin before it starts travelling. And it
+  // shed its card when it was placed, so it gets a new one: a machine standing on
+  // the table without one would be the only thing there that is not on a card.
+  _returnToTray(machineTile) {
+    const home = this._homePositions.get(machineTile);
+
+    if (machineTile.parent !== this._trayLayer) {
+      const world = machineTile.getGlobalPosition();
+      this._trayLayer.addChild(machineTile);
+      machineTile.position.copyFrom(this._trayLayer.toLocal(world));
+    }
+
+    if (!machineTile.card) {
+      machineTile.attachCard(new MachineCard({ width: CARD.width, height: CARD.height }));
+    }
+
+    // Back on a card, so back to naming what it holds rather than drawing it —
+    // the same swap `_placeInCell` makes in the other direction.
+    machineTile.setLoadVisible(false);
+
+    tween(machineTile, { x: home.x, y: home.y }, SchematicScene.RETURN_DURATION_MS);
   }
 
   _placeInCell(machineTile, station) {
     station.machine = machineTile;
 
-    // Committed. Taking a machine back out is the next mechanic to build — it
-    // means reparenting to the scene again, which is why this is not just a
-    // matter of leaving the tile interactive. Until then, a player who wants a
-    // different chain gets a fresh board from `load`.
-    machineTile.eventMode = 'none';
+    // **A placed machine can be picked back up.** It stays interactive, and
+    // grabbing it lifts it out of the cell — see `_onPlacedGrab`. That is what
+    // makes a chain something the player can rearrange rather than something they
+    // commit to one machine at a time, and it is why a wrong order no longer costs
+    // the whole board.
+    //
+    // Registered once per placement and removed on the lift, so a machine that is
+    // picked up and put down again has exactly one of these however many times it
+    // has been moved.
+    machineTile.once('pointerdown', () => this._onPlacedGrab(station));
 
-    // In the run it is a machine, not a card, so the backing goes away.
+    // In the run it is a machine, not a card, so the backing goes away. It comes
+    // back if the machine ever returns to the tray — see `_returnToTray`.
     machineTile.shedCard();
+
+    // And it now states what it holds in material rather than on its plate: it is
+    // standing in the run, holding an operand the row is about to meet. The card
+    // named it; the cell draws it.
+    machineTile.setLoadVisible(true);
 
     // Over the belt, so its body closes the stretch it interrupts. The tray and
     // the sheet are different spaces, so the origin is the station's own.
@@ -970,7 +1114,7 @@ export class SchematicScene extends Container {
     this._setFeedTurning(exit, true);
 
     await this._slideConsistTo(this._runOutX());
-    if (this.tally) await this._discharge();
+    if (this._resolving) await this._discharge();
 
     this._setFeedTurning(exit, false);
 
@@ -1447,19 +1591,19 @@ export class SchematicScene extends Container {
   // Standing the row on the mouth instead makes the last move of the run the
   // same move the discharge would otherwise have to make — so the row arrives
   // aligned, in one forward move, and nothing has to come back for it.
+  // A request that is not being resolved ends at the exit cell even on a board
+  // that has a wall — the wall is hidden, and running the row out to a mouth
+  // nobody can see would leave it standing off the end of the drawing.
   _runOutX() {
-    if (!this.tally) return this._cellX(this.exitCell);
+    if (!this._resolving) return this._cellX(this.exitCell);
     return this.tally.mouthX - this.consist.consistWidth / 2;
   }
 
   // The machine thinking, for a board that wants the work shown as well as done.
   //
-  // **`+` plays its own machinery; `×` falls through to the base bubble's three
-  // dots.** `AdditionWindow` takes a `Consist`, which is what the run carries;
-  // `MultiplicationWindow` needs a single `Tile`, because stamping a copy means
-  // matching the input's own class and a row has no constructor to match. See the
-  // rough edges — that half is the open work, and this is the seam it lands in:
-  // the flag, the timing and the place in the sequence are settled.
+  // **All four operators play their own machinery now.** Each window takes the
+  // `Consist` the run carries; anything without an entry in `MACHINATION_WINDOWS`
+  // still falls through to the base bubble's three dots.
   async _showMachinations(machine) {
     // runLayer sits at the sheet's own origin, so a machine's position needs no
     // conversion to hang a bubble over it. Added to the sheet rather than the
@@ -1486,9 +1630,8 @@ export class SchematicScene extends Container {
   // skips its exit: nothing in here is the output.
   _machinationsWindow(machine) {
     // `+` and `−` are one window parameterised on what its extruder makes and what
-    // that cancels — see AdditionWindow. `×` is not: stamping a copy means matching
-    // the input's own class, and a row has no constructor to match, so it still
-    // falls through to the base bubble's three dots.
+    // that cancels — see AdditionWindow. `×` and `÷` are each their own, and both
+    // take a row: the press clones a section at a time, the gate measures one.
     const Window = MACHINATION_WINDOWS[machine.machineFunction?.operator];
     if (!Window) return new MachinationsWindow(this._stage, null, machine);
 
@@ -1764,13 +1907,22 @@ const OPENING_ROW = 0;
 // Which operators have a bubble that can take a whole row. Anything absent gets
 // the base window's three dots — see `_machinationsWindow`.
 //
-// `÷` is here, but note what it costs if `machinations` is ever turned on with one on the
-// belt: `DivisionWindow` **holds open** for a case it cannot draw (a row with a crate in
-// it), and a bubble that never resolves stalls the run. Both live pages have machinations
-// off, so nothing reaches it today.
+// **All four are here now.** `×` was the last one out, and it was the last one out
+// because cloning a row is harder than adding to one: `MultiplicationWindow` feeds
+// the row into a press one *kind* at a time and runs off copies of each section, so
+// a crate is copied as a crate and a unit as a unit. That matters on this board more
+// than anywhere — every `machinations: true` request in `requests.js` carries a `×`
+// in its tray, so this is the operator the player is being asked to tell apart from
+// the `+` beside it, and until now it was the one showing three dots.
+//
+// `÷` is here too, but note what it costs if a request ever offers one alongside a
+// crate: `DivisionWindow` **holds open** for a case it cannot draw (a row with a
+// crate in it), and a bubble that never resolves stalls the run. No request offers a
+// `÷` at all, so nothing reaches it today.
 const MACHINATION_WINDOWS = {
   '+': AdditionWindow,
   '−': SubtractionWindow,
+  '×': MultiplicationWindow,
   '÷': DivisionWindow,
 };
 

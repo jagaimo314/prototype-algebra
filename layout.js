@@ -114,10 +114,12 @@ export const LEDGER = { x: 790, y: 200 };
 // the number `admit` refuses past, so the two can never disagree.
 export const TALLY = { x: 768, capacity: 15 };
 
-// The drive lever, bottom-left of the sheet and clear of the run above it. The
-// position is the plate's base at the pivot's centreline, so the lever stands on
-// this point the way a crate stands in a cell.
-export const LEVER = { x: 70, y: 470 };
+// The drive control, bottom-left of the sheet and clear of the run above it. The
+// position is its **base at the centreline**, so it stands on this point the way
+// a crate stands in a cell — which held for the lever's mounting plate and holds
+// for the `RUN` button that currently replaces it (see `DriveLever`), so this
+// number survived the drawing changing.
+export const LEVER = { x: 100, y: 470 };
 
 // The variable legend, in the sheet's top margin. Only the **right edge** is
 // given: the row's length depends on the `=` glyph's metrics, so the scene
@@ -192,6 +194,18 @@ export const DOCKET = { x: 576, y: 571 };
 // does — and, since the figure is now an image of a bust, that crop is also what
 // keeps the artwork's own lower edge out of sight.
 export const CUSTOMER = { x: 700, floorY: 470 };
+
+// The tutorial arrow, from just above the docket to the person it has to reach.
+// Both ends are **clear of what they refer to** rather than touching it: a tail
+// starting on the docket would read as attached to it, and a head landing on the
+// customer would be drawing on them. It starts 21px above the docket's top edge
+// (571) on its centreline (640), and stops in the band of wall between the sill
+// (386) and the desk (470), which is the only stretch of the run it can end in
+// without lying over either.
+export const DELIVERY_HINT = {
+  from: { x: 640, y: 550 },
+  to: { x: 692, y: 430 },
+};
 
 // The monitor the request is displayed on. `baseY` is where it stands, on the
 // desk's surface — a Monitor hangs from its base at the casing's centre the way
