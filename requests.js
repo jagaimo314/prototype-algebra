@@ -78,10 +78,11 @@
 //   delivery — so the pile fills towards the request rather than towards the
 //   scale's own rating. A wrong answer that overshoots reads past it (`9/7`)
 //   rather than throwing, because the *rating* is what `admit` still enforces.
-// - **A run that ends holding negatives puts them on the scale as though they
-//   were ones**, because `Tally.admit` weighs any box as one. See request 4,
-//   which is the only one here that ends that way — and the only reason it is
-//   visible is that request 4 resolves.
+// - **A run that ends holding negatives has them cancel against what the crate
+//   opens into**, because `Tally.admit` checks the pile's own most recent box
+//   and pairs off with its opposite rather than weighing every box as one. See
+//   request 4, which is the only one here that ends holding a negative — and
+//   the only reason it is visible is that request 4 resolves.
 //
 // **Nothing in this set needs `requiresFilledStations`.** It exists for a request
 // an untouched board would satisfy; here every `out` is out of reach of the
@@ -183,15 +184,16 @@ export const REQUESTS = [
   // It is the first time the legend is load-bearing rather than decorative, and
   // the first time the run ends **below** where a machine left it.
   //
-  // **Known wrong drawing, and it is this request that shows it.** The winning
-  // run ends holding `{ crates: 1, units: −3 }` — a crate and three *negative*
-  // ones. `Tally.admit` counts any box that crosses the bore as one, so the
-  // crate opens into four, the three negatives cross, and the scale reads
-  // **seven** where the answer is one. The verdict is unaffected: grading reads
-  // `SchematicScene.contents` and never the scale, so this request is graded
-  // correctly and drawn wrongly. See the rough edges — the scale weighing a
-  // signed count is what closes it, and until it does, this is the one request
-  // here whose discharge lies.
+  // **The discharge cancels, and it is this request that shows it.** The
+  // winning run ends holding `{ crates: 1, units: −3 }` — a crate and three
+  // *negative* ones. The three negatives cross first and stand on the scale;
+  // then the crate opens into four, and each of the first three positives that
+  // cross meets a negative already standing there and cancels it rather than
+  // joining the pile — `Tally.admit` checks the pile's own most recent arrival
+  // for exactly this. What is left standing is the fourth positive, so the
+  // scale reads **one**, matching the answer. The verdict was always
+  // unaffected either way: grading reads `SchematicScene.contents` and never
+  // the scale.
   {
     label: 'x',
     displayMode: 'visual',

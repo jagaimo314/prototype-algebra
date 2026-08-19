@@ -1,6 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { Crate } from '../units/Crate.js';
 import { UnitTile } from '../units/UnitTile.js';
+import { NegativeUnitTile } from '../units/NegativeUnitTile.js';
 import { Wall } from './Wall.js';
 import { tween } from '../../utils/animate.js';
 import { textResolution } from '../../utils/resolution.js';
@@ -79,6 +80,11 @@ export class Tally extends Container {
 
   static SLIDE_MS = 200;
   static DROP_MS = 220;
+
+  // How long a cancelling pair takes to fade once they overlap. Shorter than the
+  // slide that brings them together — the meeting is the thing to watch, the
+  // vanishing is the confirmation.
+  static CANCEL_FADE_MS = 160;
 
   // The readout under the foot: how much is on the scale, out of what it is
   // rated for. It sits in the paper's bottom margin, below the drawing frame,
@@ -351,11 +357,31 @@ export class Tally extends Container {
 
   // ------------------------------------------------------------------- state
 
-  // Takes ownership of one box arriving through the pipe and stands it in the
-  // next slot. **Horizontal travel only** — the box came through the bore on the
-  // deck datum and the fill line is the deck datum, so the round-trip below
-  // already lands it at exactly the right height and only x is left to change.
+  // **Positive one, minus one, or neither.** `NegativeUnitTile` extends
+  // `UnitTile`, so the negative check has to come first. A `Crate` (or anything
+  // else `admit` is never actually handed) reads as 0, which is what keeps the
+  // cancellation check below from ever pairing a box with something that isn't a
+  // signed unit.
+  static _sign(box) {
+    if (box instanceof NegativeUnitTile) return -1;
+    if (box instanceof UnitTile) return 1;
+    return 0;
+  }
+
+  // Takes ownership of one box arriving through the pipe. **A unit that meets its
+  // opposite here never joins the pile** — see `_cancel` — so this is also where
+  // that check has to happen, before the box is given a slot of its own.
+  //
+  // Otherwise: stand it in the next slot, **horizontal travel only** — the box
+  // came through the bore on the deck datum and the fill line is the deck datum,
+  // so the round-trip below already lands it at exactly the right height and only
+  // x is left to change.
   async admit(box) {
+    const top = this._boxes.at(-1);
+    if (top && Tally._sign(box) !== 0 && Tally._sign(box) === -Tally._sign(top)) {
+      return this._cancel(box, top);
+    }
+
     if (this.full) {
       throw new Error(`The scale holds ${this.capacity} and is full`);
     }
@@ -383,6 +409,60 @@ export class Tally extends Container {
     }
 
     return course;
+  }
+
+  // **A positive and a negative meeting on the scale, and neither surviving it.**
+  // `admit` calls this instead of giving `box` a slot when the pile's own most
+  // recent arrival — `top`, still standing wherever it landed — is its opposite:
+  // a unit owed and a unit held are the same box, and the scale is not the place
+  // that keeps a ledger of which came first. Only the top of the pile is ever
+  // asked, so a run of same-signed boxes never pays this check, and a run of
+  // opposite signs cancels one pair per arrival, most recent first — the same
+  // order they'd unwind in by hand.
+  //
+  // **Move, then vanish, then the readout catches up** — the three beats the
+  // request asked for. `top` never moves: `box` travels to it, because `top` is
+  // already standing where it is going to disappear and the arrival is the thing
+  // that has to be seen crossing the deck to meet it.
+  async _cancel(box, top) {
+    // The same reparenting round-trip `admit` does — `box` arrives from the
+    // bore, `top` is already a child of the pan.
+    const world = box.getGlobalPosition();
+    this._pan.addChild(box);
+    box.position.copyFrom(this._pan.toLocal(world));
+
+    await tween(box, { x: top.x, y: top.y }, Tally.SLIDE_MS);
+
+    await Promise.all([
+      tween(box, { alpha: 0 }, Tally.CANCEL_FADE_MS),
+      tween(top, { alpha: 0 }, Tally.CANCEL_FADE_MS),
+    ]);
+
+    // `top` was standing in `_boxes`; `box` never joined it. Popping is enough —
+    // `top` is guaranteed to be the last element, since it was read off `.at(-1)`
+    // and nothing has touched the array since.
+    this._boxes.pop();
+    box.removeFromParent();
+    box.destroy({ children: true });
+    top.removeFromParent();
+    top.destroy({ children: true });
+
+    this.count--;
+    this._updateReadout();
+
+    // **If the box just cleared was the one that closed its course, the plate
+    // has a drop it no longer owes.** Recomputed from the new count rather than
+    // decremented in place, so this is right whether or not `top` actually
+    // triggered a drop when it landed (capacity can cap `_dropped` short of
+    // every multiple of five) — `_dropped` is simply set to what `admit` would
+    // have left it at for a pile this size, and the plate rises to match.
+    const owedDrops = Math.min(Math.floor(this.count / Tally.PER_COURSE), this.drops);
+    if (owedDrops < this._dropped) {
+      this._dropped = owedDrops;
+      await tween(this._pan, { y: this._dropped * Tally.BOX }, Tally.DROP_MS);
+    }
+
+    return null;
   }
 
   // **A course fills right to left**, so the far slot is taken first and every
