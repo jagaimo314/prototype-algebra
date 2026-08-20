@@ -84,17 +84,8 @@ export class VariableLegend extends Container {
     // legend rather than into the crate.
     this.addChild(this.equals);
 
-    let x = this.equals.x + this.equals.width + VariableLegend.GAP;
     this.units = [];
-
-    for (let i = 0; i < units; i++) {
-      const unit = new UnitTile(stage);
-      unit.eventMode = 'none';
-      unit.position.set(x, 0);
-      this.addChild(unit);
-      this.units.push(unit);
-      x += unit.unitSize;
-    }
+    this._layUnits(units);
 
     // The key goes on **last**, so it is the topmost thing in the row: that is
     // the whole mechanism by which the units disappear when they arrive
@@ -105,7 +96,6 @@ export class VariableLegend extends Container {
 
     // Not `width`/`height`: those are Pixi's bounds-derived accessors, and
     // assigning to them rescales the container.
-    this.legendWidth = x;
     this.legendHeight = this.key.unitSize;
 
     this.ring = this._createRing();
@@ -119,6 +109,67 @@ export class VariableLegend extends Container {
   // making it again would say the two unknowns were separately argued for.
   get hasCompacted() {
     return this._hasCompacted;
+  }
+
+  // Where unit `i` stands in the drawn row, and — asked for `unitCount` — where the row ends.
+  // One formula, so the layout, the width and the way back out of a compaction cannot drift
+  // apart from each other.
+  _unitHomeX(i) {
+    return this.equals.x + this.equals.width + VariableLegend.GAP + i * UnitTile.SIZE;
+  }
+
+  // The row of units, laid from scratch. Whatever was there is destroyed rather than reused:
+  // the count is the claim, so changing it is a different statement and not a tidy-up of the
+  // old one.
+  _layUnits(count) {
+    for (const unit of this.units ?? []) {
+      unit.removeFromParent();
+      unit.destroy({ children: true });
+    }
+
+    this.units = [];
+
+    for (let i = 0; i < count; i++) {
+      const unit = new UnitTile(this._stage);
+      unit.eventMode = 'none';
+      unit.position.set(this._unitHomeX(i), 0);
+
+      // **Under the key, always** — that is the mechanism the whole component hides its units
+      // with. In the constructor the key is not on yet and appending is the same thing; after
+      // it, a row added on top of the key would simply be five boxes standing in front of it.
+      if (this.key.parent === this) this.addChildAt(unit, this.getChildIndex(this.key));
+      else this.addChild(unit);
+
+      this.units.push(unit);
+    }
+
+    this.unitCount = count;
+    this.legendWidth = this._unitHomeX(count);
+  }
+
+  // **Restates what the unknown is worth**, for a legend whose value is worked out rather than
+  // authored — see `test/inverse.js`, where the run computes the number and the legend is what
+  // it gets written into.
+  //
+  // **It does not move the key.** The row grows to the right of it, so a caller that placed
+  // this legend by its key keeps the placement it chose and only the reach of the row changes.
+  // A count too big for the paper runs off the edge of it, which is the truthful drawing of a
+  // wrong answer and not something to be scaled away.
+  //
+  // Safe to call on a compacted legend, and invisible when it is: the units are standing on
+  // the key with the key drawn over them, so swapping five hidden boxes for fifty is a change
+  // to what will come *out*, not to anything on the paper.
+  setUnits(count) {
+    this._layUnits(count);
+
+    // The ring is drawn to the row it encloses, so a row of a different length needs a new
+    // one. It is invisible unless something is pulsing it, so this is never seen either.
+    this.ring.removeFromParent();
+    this.ring.destroy();
+    this.ring = this._createRing();
+    this.addChild(this.ring);
+
+    if (this._hasCompacted) this._settleCompacted();
   }
 
   // Authored about its own origin so `scale` pulses it from the middle, then
@@ -175,6 +226,38 @@ export class VariableLegend extends Container {
     );
 
     await tween(this.equals, { alpha: 0 }, COMPACT.fadeMs);
+  }
+
+  // **`compact` run backwards: an unknown whose worth was worked out rather than stated.**
+  //
+  // Going in, the units file left into the crate that has been standing for them and the sign
+  // goes once there is nothing on its right to relate the crate to. Coming out, the units
+  // return to the places the row drew them and the sign comes back once there is something on
+  // its right again — the same reason, read the other way.
+  //
+  // **They leave furthest-first, which `compact` never had to care about.** Arriving, a unit
+  // stops on the key and everything behind it still has clear paper. Leaving, they are all
+  // standing on the same square, so the one with the longest way to go has to move first or
+  // every unit after it crosses one already standing. That is exactly the rule
+  // `convertVariable`'s extract follows, and it is the same rule for the same reason.
+  //
+  // Pair it with `convertVariable`'s `dropWall` and this is the crate being *opened* rather
+  // than the row merely reappearing beside it. See `test/inverse.js`.
+  async expand() {
+    if (!this._hasCompacted) return;
+    this._hasCompacted = false;
+
+    const { COMPACT } = VariableLegend;
+
+    await Promise.all(
+      this.units.map(async (unit, i) => {
+        const order = this.units.length - 1 - i;
+        await new Promise((resolve) => setTimeout(resolve, order * COMPACT.stagger));
+        await tween(unit, { x: this._unitHomeX(i) }, COMPACT.ms);
+      }),
+    );
+
+    await tween(this.equals, { alpha: 1 }, COMPACT.fadeMs);
   }
 
   // The end state without the motion, for a legend built after the claim has

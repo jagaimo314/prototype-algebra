@@ -29,11 +29,15 @@
       cursor: pointer;
     }
     #controls button:hover { background: #2980b9; }
+    #controls button[hidden] { display: none; }
   </style>
 </head>
 <body>
   <div id="controls">
     <button id="replay">Replay</button>
+    <!-- Hidden until the drawing has scrolled: there is nothing to run until the second
+         belt is on the paper. See `showRun` in inverse.js. -->
+    <button id="run" hidden>Run</button>
   </div>
   <div id="app"></div>
   <script type="module" src="./inverse.js"></script>

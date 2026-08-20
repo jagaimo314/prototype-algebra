@@ -194,6 +194,29 @@ export async function dropWall(carrier, box) {
   return wall;
 }
 
+// **The wall coming back up**, once there is nothing left to come out through it.
+//
+// The exact inverse of `dropWall`, and it needs no marks of its own: the cover is still
+// standing in for the crate's own right edge and the line that fell is still the line that was
+// there, so swinging it back to vertical puts the two of them back on top of each other and
+// the drawing is a closed crate again — which is what they looked like before anything moved.
+// Nothing is destroyed, for that reason: what is standing there *is* the edge.
+//
+// **Only a carrier that is going to go on existing wants this.** A conversion the board's own
+// way round ends in `retireCarrier`, and a crate that shut its door and then faded would be
+// closing up for nobody. It is for the other direction — see `test/inverse.js`, where a legend
+// that has just had its value written into it has to read as a crate holding it.
+//
+// The hold is `dropWall`'s own beat, run the other way: there the door opens and *then* the
+// value comes out, here the last box lands and *then* the door closes. Without it the two read
+// as one event in both directions.
+export async function raiseWall(wall) {
+  if (!wall) return;
+
+  await wait(CONVERT.wall.holdMs);
+  await tween(wall, { rotation: 0 }, CONVERT.wall.fallMs);
+}
+
 // What is left of a carrier once it has given up what it is worth. It is not
 // destroyed here — the caller owns it, the same way it owns the units.
 export async function retireCarrier(carrier) {

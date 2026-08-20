@@ -465,6 +465,61 @@ export class Tally extends Container {
     return null;
   }
 
+  // **The inverse of `admit`: what the scale weighed, given back.**
+  //
+  // A board that solves for an unknown has to be able to run the answer back out
+  // again — `15 ÷ 3` is not a thing the scale can do, but handing the fifteen to
+  // a run that can is. See `test/inverse.html`.
+  //
+  // **The pile drains from the top course, and within it from the far side.** A
+  // course fills right to left (see `_slotX`), so slot 0 is the box standing
+  // furthest from the bore — and therefore the only one in its course with clear
+  // paper between it and whatever is waiting on the other side of the plate.
+  // Taking slot 0 first means each box that leaves has already been stepped
+  // clear of by the one before it, which is the same rule `_slotX` follows on
+  // the way in, read the other way round.
+  //
+  // **The plate rises first, so the box leaves from the fill line.** A box
+  // arrives on the deck datum and it has to leave on it too, or the pile would
+  // be handing cargo back from wherever the plate happened to have carried it.
+  // The rise is recomputed from the pile's own depth rather than counted down,
+  // exactly as `_cancel` does it: `_dropped` is simply set to what `admit` would
+  // have left it at for the courses that are still standing.
+  //
+  // `into` is the layer the box is handed to, the way `Consist.detachLeading`
+  // takes one — the scale gives up ownership here, and the travel that carries
+  // the box away belongs to the run and not to the scale. It keeps the world
+  // position it had on the plate, so nothing jumps.
+  //
+  // `ease` is how the plate's own rise is distributed. A page whose run is drawn at one
+  // constant speed needs the mechanism feeding it to move at one too, or the scale is the
+  // only thing on the sheet that accelerates.
+  //
+  // Returns the box, or null if there is nothing left to give back.
+  async release(into = this.parent, { ease } = {}) {
+    if (!this._boxes.length) return null;
+
+    const course = Math.floor((this._boxes.length - 1) / Tally.PER_COURSE);
+
+    const owed = Math.min(course, this.drops);
+    if (owed < this._dropped) {
+      this._dropped = owed;
+      await tween(this._pan, { y: this._dropped * Tally.BOX }, Tally.DROP_MS, ease);
+    }
+
+    const [box] = this._boxes.splice(course * Tally.PER_COURSE, 1);
+
+    this.count--;
+    this._updateReadout();
+
+    // The same reparenting round-trip `admit` makes, run backwards.
+    const world = box.getGlobalPosition();
+    into.addChild(box);
+    box.position.copyFrom(into.toLocal(world));
+
+    return box;
+  }
+
   // **A course fills right to left**, so the far slot is taken first and every
   // box after it stops one box short of the one already standing.
   //
