@@ -22,9 +22,12 @@ import { UnitTile } from '../components/units/UnitTile.js';
 import { VariableTile } from '../components/units/VariableTile.js';
 import { HopperLoad } from '../components/machine/HopperLoad.js';
 import { SignalMast } from '../components/machine/SignalMast.js';
+import { ParenthesisCard } from '../components/parenthesis/ParenthesisCard.js';
+import { ParenthesisPylon } from '../components/parenthesis/ParenthesisPylon.js';
+import { ParenthesisSpan } from '../components/parenthesis/ParenthesisSpan.js';
 import { tween } from '../utils/animate.js';
 import { openCarrier, retireCarrier, spendLegend } from '../utils/convertVariable.js';
-import { nextOperation, foldedNumber } from '../utils/precedence.js';
+import { bracketDepth, nextOperation, foldedNumber } from '../utils/precedence.js';
 import { valueOf } from '../utils/request.js';
 import {
   BOARD,
@@ -78,6 +81,15 @@ export class SchematicScene extends Container {
   static CLIP_DROP = 40;
 
   static RETURN_DURATION_MS = 260;
+
+  // How near a bracket half's centre has to land for an edge to take the drop,
+  // measured per axis the way `Dropzone.accepts` measures rather than as a radius.
+  // `x` is a little over half a cell pitch, so the run is covered with no gaps and
+  // the small overlap is settled by taking the nearest; `y` is generous because
+  // there is one run and one deck, so the vertical carries no choice.
+  static BRACKET_ACCEPT = { x: 56, y: 140 };
+
+  static BRACKET_SPEND_MS = 260;
 
   // A fold: the boxes leaving one machine, arriving at the next, and coming back
   // multiplied. Slower than a cell of travel because it is the part of the run
@@ -203,6 +215,13 @@ export class SchematicScene extends Container {
     this.exitCell = this.cells - 1;
 
     this._homePositions = new Map();
+
+    // The two torn halves on the table, and the outlines standing where either of
+    // them may go. Both are rebuilt from scratch by `load`; they live here so the
+    // constructor's own `load` finds them defined.
+    this._bracketCards = [];
+    this._ghosts = [];
+
     this._driving = false;
     this._consistClip = null;
 
@@ -323,7 +342,25 @@ export class SchematicScene extends Container {
     this._cargoLayer = new Container();
     this.runLayer = new Container();
 
-    this.sheet.addChild(this.beltLayer, this.stationLayer, this._cargoLayer, this.runLayer);
+    // **A fifth layer, over all of it: the bracket.** A parenthesis is notation
+    // about the run rather than part of it, and it is meant to be in front — a
+    // `ParenthesisPylon` draws its column's inner rail with the belt cut out of it,
+    // so the shaft reads as passing *through* the run without needing to be behind
+    // anything. The ghosts share the layer for the duller reason that an outline
+    // showing where a tower will stand has to be drawn where the tower will be.
+    this.bracketLayer = new Container();
+
+    this.sheet.addChild(
+      this.beltLayer,
+      this.stationLayer,
+      this._cargoLayer,
+      this.runLayer,
+      this.bracketLayer,
+    );
+
+    // Replaced wholesale by `load`; null until then so `_clearBracket` has
+    // something to test.
+    this.span = null;
 
     this.stations = this.stationCells.map((cell) => {
       const origin = this._stationOrigin(cell);
@@ -666,6 +703,7 @@ export class SchematicScene extends Container {
     this._machinations = request.machinations ?? this._machinationsDefault;
 
     this._clearPlaced();
+    this._clearBracket();
     this._buildTray(request.tray ?? []);
 
     // The scale keeps what it weighed until somebody asks for something else.
@@ -876,12 +914,25 @@ export class SchematicScene extends Container {
     this._trayLayer.removeChildren().forEach((child) => child.destroy({ children: true }));
     this._homePositions.clear();
 
+    // Destroyed with the layer above, so this only has to stop pointing at them.
+    this._bracketCards = [];
+
     // Centred on the sheet, so the row stays balanced whatever the machine
     // count is — two cards on offer sit as squarely as four.
     const rowWidth = specs.length * CARD.width + Math.max(0, specs.length - 1) * CARD.gap;
     let cardX = SHEET.x + Math.round((SHEET.width - rowWidth) / 2);
 
     for (const spec of specs) {
+      // **A bracket takes a whole card's slot and puts two halves in it.** They are
+      // authored as halves rather than as a card that tears (see `ParenthesisCard`),
+      // so nothing is created or reparented mid-drag — which is the constraint every
+      // handover on this board is shaped around.
+      if (spec.parenthesis) {
+        this._buildBracketCards(cardX);
+        cardX += CARD.width + CARD.gap;
+        continue;
+      }
+
       // Drawn mounted here in the tray, not only once it lands: what the player
       // picks up has to be what they place, or the shape changes under their
       // hand mid-gesture.
@@ -910,6 +961,267 @@ export class SchematicScene extends Container {
       this._homePositions.set(machineTile, home);
       cardX += CARD.width + CARD.gap;
     }
+  }
+
+
+  // ------------------------------------------------------------- the bracket
+  //
+  // **The one piece of notation on this board.** The run happens in precedence
+  // order and says so by doing it — `x + 3 × 2` is `x + 6`, because the `×` folds
+  // the `+`'s operand before the consist has moved — and a bracket is how the
+  // player says *do the `+` first anyway*. The drawings are all in
+  // `components/parenthesis/`; what lives here is where one may go, what happens
+  // when one is dropped, and what a placed one does to the order of the run.
+  //
+  // **A closed span changes exactly one thing: `bracketDepth`.** Everything else —
+  // the belt, the stations, the cargo, the ledger, the grading — is untouched, and
+  // a board with no bracket card in its tray runs precisely as it did.
+
+  // The two torn halves, laid in one machine card's slot. The left one opens the
+  // bracket and the right one closes it, and **the closer is inert until the opener
+  // is down**, because a bracket that closes before it opens is not one.
+  _buildBracketCards(cardX) {
+    const left = new ParenthesisCard(this._stage, { side: 'left' });
+    const right = new ParenthesisCard(this._stage, { side: 'right' });
+
+    left.home = { x: cardX, y: CARD.y };
+    right.home = { x: cardX + ParenthesisCard.HALF_WIDTH, y: CARD.y };
+
+    for (const half of [left, right]) {
+      half.position.set(half.home.x, half.home.y);
+
+      // Picking a half up is what asks the board where its bracket may go. `Tile`
+      // emits nothing on drag start — only on the drop — so the question is hung on
+      // the pointer event, which fires after `Tile`'s own listener and so cannot
+      // disturb the grab offset it just measured.
+      half.on('pointerdown', () => this._showBracketCandidates(half.side));
+      half.on('tiledragend', this._onBracketDrop, this);
+
+      this._bracketCards.push(half);
+    }
+
+    // The right half goes down first, so the left's stock covers the seam rather
+    // than the right's being drawn over the tear the two share.
+    this._trayLayer.addChild(right, left);
+
+    right.eventMode = 'none';
+    right.cursor = 'default';
+  }
+
+  // **Where a boundary of the run stands**, in sheet coordinates: half a pitch back
+  // from the cell whose left edge it is. Same arithmetic `_cellX` does and for the
+  // same reason — a seam consumes exactly one pitch, so a boundary keeps its place
+  // whether the run is one belt or five, and a bracket standing on one does not move
+  // when a machine is placed beside it.
+  _boundaryX(boundary) {
+    return this._cellX(boundary) - BELT.cellPitch / 2;
+  }
+
+  // **Where a bracket may go, as cell boundaries.**
+  //
+  // The run is a row of parts — belt, station, belt, station, belt — and a bracket
+  // lands on a part's own outer edge: an opening one on the left side of a belt or
+  // the left edge of a machine, a closing one on the right side of a belt or the
+  // right edge of a machine. **Those are the same places**, because a mounted machine
+  // closes the seam it interrupts, so its left edge *is* the preceding belt's right
+  // edge. What the two rules decide is which side each place is offered to: every
+  // join can open a bracket and can close one, and the two ends of the run are one of
+  // each. So the whole anchor set is the sorted list below, minus its last entry for
+  // an opening bracket and minus its first for a closing one.
+  //
+  // **It is computed from the *offered stations*, not from what is standing in
+  // them**, and that is the important part. Deriving it from `this.segments` would
+  // make the legal positions depend on placement order: on an empty board the run is
+  // one unbroken belt with exactly two edges, so a player who reached for the bracket
+  // first could only ever enclose the entire run. An offered station is a place a
+  // part *will* be, which is the honest reading and makes the set stable — the same
+  // joins are on offer before the machines go down as after.
+  //
+  // A boundary in the middle of an unbroken stretch is still not an edge, which is
+  // what keeps a span enclosing **whole parts**: `(x + 3) × 2` is expressible and
+  // `(x +) 3 × 2` is not.
+  _bracketBoundaries() {
+    const boundaries = new Set([0, this.cells]);
+
+    for (const station of this.stations) {
+      if (!station.offered) continue;
+      boundaries.add(station.cell);
+      boundaries.add(station.cell + 1);
+    }
+
+    return [...boundaries].sort((a, b) => a - b);
+  }
+
+  // The edges on offer for one side of a bracket. An opening one may stand anywhere
+  // but the run's far end; a closing one anywhere but its start.
+  _bracketEdges(side) {
+    const boundaries = this._bracketBoundaries();
+    const usable = side === 'right' ? boundaries.slice(1) : boundaries.slice(0, -1);
+
+    return usable.map((boundary) => ({
+      side,
+      boundary,
+      x: this._boundaryX(boundary),
+      deckY: BELT.deckY,
+    }));
+  }
+
+  // **The affordance is a shape, and the shape is the tower itself.** Every edge a
+  // bracket may go on stands the pylon that would land there, stroked and not
+  // filled — `Dropzone`'s own idiom (an unoccupied station is an outline of what
+  // fits) applied to the drawing that will occupy it.
+  //
+  // Indicators only: no `hitArea`, no pointer. Both halves are *dragged* onto their
+  // edge, so a ghost is never clicked.
+  _showBracketCandidates(side) {
+    if (this._driving || !this.span) return;
+    if (this.span.isClosed) return;
+    if (side === 'left' && !this.span.isEmpty) return;
+    if (side === 'right' && !this.span.isOpen) return;
+
+    this._clearBracketCandidates();
+
+    // A closing bracket has to stand to the right of the one that opened — a
+    // parenthesis that closes before it opens, or on the spot where it opened, is
+    // not one.
+    const after = side === 'right' ? this.span.from.x : -Infinity;
+
+    for (const edge of this._bracketEdges(side)) {
+      if (edge.x <= after) continue;
+
+      const ghost = new ParenthesisPylon({ side, ghost: true });
+      ghost.position.set(edge.x, edge.deckY);
+      ghost.edge = edge;
+
+      this.bracketLayer.addChild(ghost);
+      this._ghosts.push(ghost);
+    }
+  }
+
+  _clearBracketCandidates() {
+    for (const ghost of this._ghosts) {
+      ghost.removeFromParent();
+      ghost.destroy({ children: true });
+    }
+    this._ghosts = [];
+  }
+
+  // In range on both axes, then **nearest along x** — x is the only axis carrying a
+  // choice, and two ghosts can both be in range where their zones overlap.
+  //
+  // A half's centre is also its pylon's own centreline, since the pylon is centred
+  // on the half. The card lies on the table and the edges are on the paper, so this
+  // is the `toGlobal`/`toLocal` round-trip every handover here makes.
+  _nearestGhost(card) {
+    const world = card.parent.toGlobal({
+      x: card.x + card.cardWidth / 2,
+      y: card.y + card.cardHeight / 2,
+    });
+    const centre = this.bracketLayer.toLocal(world);
+
+    let best = null;
+    let bestDistance = Infinity;
+
+    for (const ghost of this._ghosts) {
+      const dx = Math.abs(ghost.edge.x - centre.x);
+      const dy = Math.abs(ghost.edge.deckY - centre.y);
+
+      if (dx > SchematicScene.BRACKET_ACCEPT.x || dy > SchematicScene.BRACKET_ACCEPT.y) continue;
+      if (dx >= bestDistance) continue;
+
+      best = ghost;
+      bestDistance = dx;
+    }
+
+    return best;
+  }
+
+  // **One handler for both halves**, because the gesture is the same twice: drop a
+  // half on a ghost of its own side. What differs is only which door of the span it
+  // goes through, and the guards in `_showBracketCandidates` mean a half can never
+  // be holding ghosts of the wrong kind.
+  _onBracketDrop(card) {
+    if (this._driving || !this.span) return;
+
+    const opening = card.side === 'left';
+    if (opening ? !this.span.isEmpty : !this.span.isOpen) return;
+
+    const chosen = this._nearestGhost(card);
+
+    if (!chosen) {
+      this._clearBracketCandidates();
+      tween(card, { x: card.home.x, y: card.home.y }, ParenthesisCard.RETURN_MS);
+      return;
+    }
+
+    // **The tower replaces the ghost rather than growing out of it.** The span
+    // builds its own full-size pylon at the edge, so every ghost — the one that was
+    // aimed at included — is cleared away.
+    const edge = chosen.edge;
+    this._clearBracketCandidates();
+    this._spendBracketCard(card);
+
+    if (opening) {
+      this.span.open(edge);
+
+      // The run now carries an unbalanced expression, so the board asks for the
+      // other half rather than waiting to be asked — and the half that answers it
+      // wakes up on the table at the same moment.
+      const closer = this._bracketCards.find((half) => half.side === 'right');
+      if (closer) {
+        closer.eventMode = 'static';
+        closer.cursor = 'grab';
+      }
+
+      this._showBracketCandidates('right');
+      return;
+    }
+
+    // **Closing builds the `ParenthesisLink`, and builds it idle.** The tie between
+    // the two footings appears — a placed parenthesis is one piece of
+    // bolted-together apparatus — and the arc across the top does not, because an
+    // arc says *this bracket is doing its job right now*. Nothing throws it yet.
+    this.span.close(edge);
+    this._syncLever();
+  }
+
+  // A half is spent the moment its tower is down: what it carried is on the paper,
+  // and a piece of card still lying on the table would read as another bracket to
+  // place.
+  _spendBracketCard(card) {
+    card.eventMode = 'none';
+    card.cursor = 'default';
+
+    this._bracketCards = this._bracketCards.filter((half) => half !== card);
+
+    tween(card, { alpha: 0 }, SchematicScene.BRACKET_SPEND_MS).then(() => {
+      card.removeFromParent();
+      card.destroy({ children: true });
+    });
+  }
+
+  // A fresh span for a fresh request. The old one is destroyed with its towers and
+  // its link; a retry has to put the paper back to a board nothing has happened on.
+  _clearBracket() {
+    this._clearBracketCandidates();
+
+    this.span?.removeFromParent();
+    this.span?.destroy({ children: true });
+
+    this.span = new ParenthesisSpan();
+    this.bracketLayer.addChild(this.span);
+  }
+
+  // **What a placed bracket means to the run**, in the terms `precedence.js` reads:
+  // the two cell boundaries it stands between. Null while it is unplaced or still
+  // open — a bracket that has not been closed says nothing about the order yet.
+  //
+  // Boundaries rather than pixels, because a boundary is a cell index and survives
+  // the run being re-segmented under it, which happens every time a machine is
+  // placed or lifted.
+  get bracket() {
+    if (!this.span?.isClosed) return null;
+    return { from: this.span.from.boundary, to: this.span.to.boundary };
   }
 
   // **Lifting a machine out of the cell it is standing in**, on the first
@@ -1077,8 +1389,20 @@ export class SchematicScene extends Container {
     this._driving = true;
 
     // Nothing may be placed once the run is moving — a chain that changed under
-    // a travelling consist would make the ledger a lie.
+    // a travelling consist would make the ledger a lie. The bracket's halves freeze
+    // for the same reason, and any ghost still standing goes: an outline saying
+    // *a bracket may go here* while the run is under way is offering something the
+    // board is no longer accepting.
     for (const machineTile of this._homePositions.keys()) machineTile.eventMode = 'none';
+    for (const half of this._bracketCards) half.eventMode = 'none';
+    this._clearBracketCandidates();
+
+    // **What the bracket does, and the whole of what it does.** A closed span gives
+    // each machine a depth, and `nextOperation` ranks depth before precedence — so
+    // a machine inside the bracket runs before every machine outside, and a `×`
+    // outside cannot fold a `+` inside. With no bracket every depth is zero and the
+    // rule is exactly the one that has always run.
+    const bracket = this.bracket;
 
     // The expression, left to right. `number` is tracked here rather than read
     // off the machine each time because a fold changes it mid-run.
@@ -1089,6 +1413,7 @@ export class SchematicScene extends Container {
         operator: station.machine.machineFunction.operator,
         number: station.machine.machineFunction.number,
         spent: false,
+        depth: bracketDepth(station.cell, bracket, CRATE_CELL),
       }));
 
     let step;

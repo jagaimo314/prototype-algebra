@@ -30,6 +30,32 @@
 // — all the out-of-order motion is operands moving between machines, and the
 // cargo itself still walks the run left to right exactly once.
 //
+// ---------------------------------------------------------------- the bracket
+//
+// **A bracket raises precedence, it does not replace it.** A machine inside one
+// ranks above every machine outside, and inside the bracket the ordinary rule
+// runs again — so `(1 + 3) × 2` picks the `+` first (deeper), and the `×` cannot
+// fold it because a fold may only reach across machines at the **same depth**.
+// That is the whole of the change: one extra key in front of the precedence
+// number, and one extra condition on the fold.
+//
+// **Only a bracket that encloses the leading operand is honoured, and that is the
+// invariant rather than laziness.** The rule above — a `consist` result is always
+// the leftmost unspent machine — is what keeps the cargo walking the run once,
+// left to right, and depth-first ordering can break it. A bracket that opens
+// part-way along the run puts a *deeper* machine to the right of a shallower
+// unspent one, so the deeper one would be chosen and the consist would have to
+// travel to it and then back. A bracket that opens at the run's own start cannot:
+// everything inside it is a prefix of the chain, so the group is exhausted left to
+// right before anything outside it is reached.
+//
+// The cost is real and worth stating. `x × (3 + 2)` — a bracket around two
+// machines with the consist outside it — is currently **ignored**, and the board
+// computes `3x + 2` where the notation says `5x`. A bracket that does not contain
+// the consist should be resolved *between the operands*, the way a fold already
+// is, rather than on the running collection; nothing does that yet. See the rough
+// edges in `components/parenthesis/CLAUDE.md`.
+//
 // **`−` ranks with `+`, and that is not a nicety.** An operator missing from this
 // table ranks 0, below everything — so a `−` would be chosen *last*, after the
 // `+` to its right had already run. That breaks the invariant above rather than
@@ -58,30 +84,74 @@ function rank(operator) {
   return PRECEDENCE[operator] ?? 0;
 }
 
-// `chain` is the placed machines in belt order, each `{ operator, number, spent }`.
-// Callers hang whatever else they need off the same objects — the scene keeps its
-// station on there — and this only ever reads those three fields.
+// **How many brackets enclose a machine standing in cell `cell`.** Zero or one:
+// the board offers one bracket and there is nowhere to nest a second yet.
+//
+// `bracket` is `{ from, to }` in **cell boundaries** — the numbers a
+// `ParenthesisSpan` records — so a machine in cell `c` is inside when
+// `from <= c < to`. Boundaries rather than pixels on purpose: a boundary is a
+// cell index and survives the run being re-segmented under it, which happens every
+// time a machine is placed or lifted.
+//
+// **`from` must be the consist's own cell.** See the note above the precedence
+// table: a bracket that opens part-way along the run would let a deeper machine be
+// chosen while a shallower one to its left was unspent, and the consist would have
+// to travel backwards to reach it. A bracket that does not open at the start is
+// therefore not wrong here — it is simply not read.
+export function bracketDepth(cell, bracket, leadingCell = 0) {
+  if (!bracket || bracket.from !== leadingCell) return 0;
+  return cell < bracket.to ? 1 : 0;
+}
+
+// `chain` is the placed machines in belt order, each
+// `{ operator, number, spent, depth }`. `depth` is optional and defaults to zero,
+// so every caller that predates brackets is unchanged; `bracketDepth` is what
+// produces it. Callers hang whatever else they need off the same objects — the
+// scene keeps its station on there — and this only ever reads those four fields.
 //
 // Returns null when everything has run.
 export function nextOperation(chain) {
   const live = chain.filter((link) => !link.spent);
   if (live.length === 0) return null;
 
-  // Strictly greater, so a tie keeps the earlier one and the sweep is
+  // **Depth first, then precedence** — a bracket raises what is inside it above
+  // everything outside, and inside it the ordinary rule runs again. Strictly
+  // greater on both keys, so a tie keeps the earlier one and the sweep is
   // leftmost-of-the-highest in a single pass.
   let chosen = 0;
   for (let i = 1; i < live.length; i++) {
-    if (rank(live[i].operator) > rank(live[chosen].operator)) chosen = i;
+    if (outranks(live[i], live[chosen])) chosen = i;
   }
 
   const machine = live[chosen];
   const upstream = chosen > 0 ? live[chosen - 1] : null;
 
-  if (BINDS.has(machine.operator) && upstream && FOLDABLE.has(upstream.operator)) {
-    return { kind: 'fold', source: machine, target: upstream };
-  }
+  // **A fold may not cross a bracket.** Reaching back over a closing bracket into
+  // the group it closed is precisely what the notation forbids: in `(1 + 3) × 2`
+  // the `×` must not fold the `+`, or the board is back to computing 8. Equal
+  // depth is the whole test, and it costs nothing on a board with no bracket on it
+  // because everything is then at depth zero.
+  const foldable =
+    BINDS.has(machine.operator) &&
+    upstream &&
+    FOLDABLE.has(upstream.operator) &&
+    depthOf(machine) === depthOf(upstream);
+
+  if (foldable) return { kind: 'fold', source: machine, target: upstream };
 
   return { kind: 'consist', machine };
+}
+
+function depthOf(link) {
+  return link.depth ?? 0;
+}
+
+function outranks(link, incumbent) {
+  const depth = depthOf(link);
+  const held = depthOf(incumbent);
+
+  if (depth !== held) return depth > held;
+  return rank(link.operator) > rank(incumbent.operator);
 }
 
 // What a fold leaves the target holding. Separate from nextOperation so the

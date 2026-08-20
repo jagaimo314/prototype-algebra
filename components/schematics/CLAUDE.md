@@ -33,6 +33,15 @@ carrier is drawn *standing on* one.**
   worse than the odd import. It stays with the carriers; `Consist` and `Wall` reach
   out for it.
 - **The machine** (`../machine/`) — its own folder, with its own file.
+- **The bracket** (`../parenthesis/`) — `ParenthesisCard`, `ParenthesisPylon`,
+  `ParenthesisLink`, `ParenthesisSpan`, and [its own `CLAUDE.md`](../parenthesis/CLAUDE.md).
+  It is drawn on this sheet, in this ink, out of numbers derived from a belt and a
+  machine — and it is still not a schematic element, because **a parenthesis is
+  notation rather than apparatus**. Everything in this folder is a thing that *does*
+  something: a belt carries, a lever drives, a wall weighs. A bracket says something
+  **about** the expression the rest of them make. `ParenthesisPylon` reaches in here
+  for `ConveyorBelt` (the deck datum and the band underside) and `ParenthesisCard` for
+  `MachineCard`'s stock; nothing here reaches back.
 - **The room** (`../booth/`) — a different register altogether: flat blocked colour, not line art on paper. The
   `Docket` is the one line-art object in it, and it is a *miniature of this sheet*,
   which is what makes the lift into the schematic read as picking a drawing up.
@@ -122,7 +131,8 @@ There is exactly one legal position on the sheet:
 ## Known rough edges
 
 Deliberate prototype-stage gaps in the schematic, listed so they are not mistaken for bugs
-to fix incidentally. The whole-board ones are in the root [`CLAUDE.md`](../../CLAUDE.md).
+to fix incidentally. The whole-board ones are in the root [`CLAUDE.md`](../../CLAUDE.md), and
+the bracket's are in [`../parenthesis/CLAUDE.md`](../parenthesis/CLAUDE.md).
 - **A collection outgrows the run — mid-run.** The `Tally` fixed the end of it and only the end: a row that reaches the wall is taken apart and stacked five to a course, so the biggest a collection ever gets is now the one place it is handled. **Between machines nothing has changed.** A row grows by one box per unit and multiplies wholesale, so `3x + 9` is 384px against a **96** cell — four cells wide, verified on a live run — and nothing clamps, wraps or scrolls it. Two visible consequences: an intermediate row lies across machines it has not reached yet, and a row that already spans the wall when the drive ends starts its discharge from where it stands rather than lining up (see `_discharge`). Either the belt scrolls under a stationary consist, or a cell collapses into something denser, or cargo stops being drawn one box at a time past some count — undecided.
 - **The tally only fits a full-length run.** `TALLY.x` is a fixed place on the sheet, chosen to stand just clear of where a seven-cell run ends. Now that `cells` can shorten the run, a five-cell board would leave the wall a couple of hundred pixels adrift with its equals sign stretched across the gap to reach the last barrel — so `test/schematic-test.js` turns the tally off rather than drawing that. Either the wall follows the run's end, or a short run doesn't get one.
 - **The scale holds thirty, and then it stops** — and an unknown now costs five of them. `Tally.CAPACITY` is what the paper allows, and `admit` throws past it rather than drawing off the sheet, so the request list has to be written knowing it. Since a crate opens at the wall into `VariableLegend.UNITS` boxes rather than crossing as one, the ceiling arrives far sooner than it used to: `3x + 9` weighs 24, and `4x + 15` is 35 and throws. What lands on the scale is also no longer what `contents` says — the scale shows 24 where the contents are three crates and nine units — but that was always true of it in principle (it is a drawing of the run's output, never the source of truth) and grading still reads `SchematicScene.contents`, so nothing is graded on the count of boxes. The escape is a course collapsing into a single mark worth five, and **`Operand.MAX_DRAWN` needs exactly the same invention** (ten boxes drawn, more than ten possible after a fold): whatever is built should serve both.

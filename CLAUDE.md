@@ -12,12 +12,12 @@ There is no test suite, linter, or type checker configured in this project. Ther
 
 ## Entry points
 
-Nine separate pages, each with its own script, sharing the same component modules. **The harnesses live in `test/` and the game's own front doors sit at the root** — that split is the whole reason the folder exists, and the seven harnesses are documented in [`test/CLAUDE.md`](test/CLAUDE.md) rather than here.
+Eleven separate pages, each with its own script, sharing the same component modules. **The harnesses live in `test/` and the game's own front doors sit at the root** — that split is the whole reason the folder exists, and the nine harnesses are documented in [`test/CLAUDE.md`](test/CLAUDE.md) rather than here.
 
 | Page | Script | Purpose |
 | --- | --- | --- |
 | `index.html` | `main.js` | **The front door.** An empty table with one button on it, which goes to `booth.html`. A placeholder for a start screen and nothing else — this page used to be an older single-station board, and that board is gone. |
-| **the seven `test/` harnesses** | *see [`test/CLAUDE.md`](test/CLAUDE.md)* | **One page, one thing on it, no board around it** — the cheapest way to see a new component. Each is still the only place to look at its subject without a run, a request and a wall around it. Listed and argued in [`test/CLAUDE.md`](test/CLAUDE.md). |
+| **the nine `test/` harnesses** | *see [`test/CLAUDE.md`](test/CLAUDE.md)* | **One page, one thing on it, no board around it** — the cheapest way to see a new component. Each is still the only place to look at its subject without a run, a request and a wall around it. Listed and argued in [`test/CLAUDE.md`](test/CLAUDE.md). |
 | `game.html` | `game.js` | **The board, on its own.** A run of conveyor segments broken at each station, a consist standing in the first cell, open cells a machine can be dropped straight into, and a drive lever that runs it in precedence order. Nobody is asking for anything: no request, no goal, no verdict. |
 | `booth.html` | `booth.js` | **The game.** A customer at a service window asks for something; the docket on the desk opens the board above, where you build the answer. |
 
@@ -39,12 +39,13 @@ A PixiJS (v8) prototype. There is no framework or state-management abstraction b
 
 ### Where files live
 
-Nine places, and the split is by *what a module is*, not by what it's for. **Five of them carry their own `CLAUDE.md`**, and that is where their detail lives — this file is the map.
+Ten places, and the split is by *what a module is*, not by what it's for. **Six of them carry their own `CLAUDE.md`**, and that is where their detail lives — this file is the map.
 
 - **`components/`** — every class that **draws** itself. After the four subfolders below, two files are left at the top: **`Tile`**, the drag base, which sits outside them all because `MachineTile`, `VariableTile` and `Docket` alike extend it; and `DebugButton`.
 - **`components/machine/`** — **the machine, and everything that is part of one**: the drawing, the tile, the operator plate, the three drawings of a held value, the signal mast, and the five machination windows. [Its own `CLAUDE.md`](components/machine/CLAUDE.md).
 - **`components/schematics/`** — **the drawing itself, and everything the drawing is made of**: the table and paper (`DraftingTable`, `Sheet`, `Grid`, `SheetPin`), the station outline and tray card (`Dropzone`, `MachineCard`), the run (`ConveyorBelt`, `Consist`), the control (`DriveLever`), the record (`Ledger`), and the equals sign with the scale behind it (`Wall`, `Tally`, `Legend`, `VariableLegend`). [Its own `CLAUDE.md`](components/schematics/CLAUDE.md).
 - **`components/units/`** — **the carriers: every box on the deck worth something.** `UnitTile`, `NegativeUnitTile`, `Crate`, `VariableTile`, `ValueTile`, and the part-box drawings (`PartBox`, `CutMarks`). [Its own `CLAUDE.md`](components/units/CLAUDE.md).
+- **`components/parenthesis/`** — **the bracket, and everything it is made of**: `ParenthesisCard` (half a torn card), `ParenthesisPylon` (the tower, in three states), `ParenthesisLink` (what joins a pair) and `ParenthesisSpan` (the pair as one thing). Drawn on the sheet in the sheet's own ink, out of numbers derived from a belt and a machine, and still **not** a schematic element — see the fourth line below. [Its own `CLAUDE.md`](components/parenthesis/CLAUDE.md).
 - **`components/booth/`** — **the room the drawing is looked at from**: `Background`, `Booth`, `Customer`, `Desk`, `Docket`, `Monitor`, `RequestBubble`. The one folder that is not line art — it is flat blocked colour and painted artwork, and that contrast is what makes the schematic read as a drawing you pick up. [Its own `CLAUDE.md`](components/booth/CLAUDE.md).
 
 - **`scenes/`** — a class that **composes** components into a playable view: `SchematicScene`, `CounterScene`. These are Containers too, so the "does it draw itself" test alone doesn't separate them — what does is that a scene is a **composition root**, the job an entry script used to do at module scope. [Its own `CLAUDE.md`](scenes/CLAUDE.md), and it is where the board's whole behaviour lives.
@@ -52,15 +53,16 @@ Nine places, and the split is by *what a module is*, not by what it's for. **Fiv
 - **`test/`** — the harness pages and their scripts, together. A harness is an entry point like any other and Vite serves it the same way; it lives here only so the root stays the game's own front doors. [Its own `CLAUDE.md`](test/CLAUDE.md).
 - **the root** — the entry scripts (`main.js`, `game.js`, `booth.js`) beside their HTML, plus the plain-data modules they read: `theme.js`, `layout.js`, `puzzles.js`, `requests.js`. Those are neither drawings nor behaviour, which is why they stay out of the folders.
 
-**Three lines separate the four `components/` folders, and each is worth stating because each has one case that tests it:**
+**Four lines separate the five `components/` folders, and each is worth stating because each has one case that tests it:**
 
 - **A schematic element is drawn *on* the sheet; a carrier is drawn *standing on* one.** `Crate` tests it — only ever seen on a belt, so it reads as part of the run — but `UnitTile.SIZE === Crate.HEIGHT` is an invariant the `Tally` asserts, and filing apart a pair the drawing insists are one thing would be worse than an import. It is a carrier.
 - **A machine part is what the machine *is*; a carrier is what it acts on.** `Operand` and `HopperLoad` test it — they draw boxes, and the boxes look like carriers — but they are what the machine is holding, so they are the machine's. `HopperLoad` reaches into `units/` for `NegativeUnitTile.paintBox`, which is exactly why that painter is static.
 - **The booth is told apart by its register, not its subject.** `Docket` tests it — it is the one line-art object in the room, and it is a *miniature of the schematic sheet*, so by subject it belongs with the schematic. It is in `booth/` because it lies on the desk and is only ever handled there; that it looks like what it opens is the whole mechanism of the lift, not a filing problem.
+- **A parenthesis is notation; everything else on the sheet is apparatus.** The whole `parenthesis/` folder tests it — it is line art on the paper, in the sheet's own ink, sized off `ConveyorBelt` and `MachineTile`, and by every one of those measures it is a schematic element. It is filed apart because a belt *carries*, a machine *operates*, a lever *drives* and a wall *weighs*, while a bracket says something **about** the expression the rest of them make. The second half of the argument is that its four parts only mean anything together and in one order — card, tower, link, span — which is a folder's worth of coupling and was three buried paragraphs before it got one.
 
 **Every subfolder reaches back out with `../` for a sibling component and `../../` for `theme.js` or a util** — the same shape `test/` pays, and the whole cost of the split. A harness also has to be opened through the dev server rather than off disk, because a `file://` page can't resolve `pixi.js`.
 
-A new module goes wherever that test puts it: if it draws, it's a component; if it composes a view, it's a scene; if it exports functions, it's a util. Then one more question — is it part of a **machine**, part of the **schematic**, a **carrier**, or part of the **room**? Each has a folder, and its paragraph goes in that folder's own file rather than this one. Only something that is none of the four — the drag base everything extends, a dev control — stays at the top.
+A new module goes wherever that test puts it: if it draws, it's a component; if it composes a view, it's a scene; if it exports functions, it's a util. Then one more question — is it part of a **machine**, part of the **schematic**, a **carrier**, **notation** about the run, or part of the **room**? Each has a folder, and its paragraph goes in that folder's own file rather than this one. Only something that is none of the five — the drag base everything extends, a dev control — stays at the top.
 
 **A scene is handed what it needs and emits what happened.** `SchematicScene` takes the stage (because `Tile` follows drags with a stage-level listener) and a request; it emits `runcomplete` and `schematicclosed`. It does not know who asked or whether the answer was right. `CounterScene` owns the customer and the docket and emits `docketopened` / `docketdelivered`; it does not know any arithmetic. `booth.js` is the only file that knows both — it owns the stage, the transition and the grading, and nothing else.
 
@@ -270,6 +272,7 @@ Deliberate prototype-stage gaps, listed so they aren't mistaken for bugs to fix 
 **Most of them are now filed with the thing they are about**, because a gap is only a trap
 while you are working next to it: **14 machine** gaps in [`components/machine/CLAUDE.md`](components/machine/CLAUDE.md),
 **9 schematic** ones in [`components/schematics/CLAUDE.md`](components/schematics/CLAUDE.md),
+**6** about the bracket in [`components/parenthesis/CLAUDE.md`](components/parenthesis/CLAUDE.md),
 **3** about the room and the loop in [`components/booth/CLAUDE.md`](components/booth/CLAUDE.md), and
 **1** in [`components/units/CLAUDE.md`](components/units/CLAUDE.md).
 Check the relevant one before deciding something there is a bug. What is left here is the nine

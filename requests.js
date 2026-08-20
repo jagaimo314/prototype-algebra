@@ -6,7 +6,10 @@
 //
 //   in          what the customer hands over, as `{ crates, units }`
 //   out         what they want back, in the same terms
-//   tray        the machines on offer for this one
+//   tray        what is on offer for this one. Mostly machines, written as
+//               `{ operator, number }` — and `{ parenthesis: true }` for a bracket,
+//               which takes one card's slot and puts the two torn halves of a
+//               `ParenthesisCard` in it. See `components/parenthesis/CLAUDE.md`.
 //   label       the symbol a crate carries, when there is an unknown in play
 //   displayMode how the unknowns state themselves — see VariableTile.DISPLAY
 //   worth       what one unknown is worth, in units — the number the sheet's
@@ -89,6 +92,63 @@
 // opening load, so the empty board loses on its own and the flag would only be
 // saying something the arithmetic already says.
 export const REQUESTS = [
+  // **The bracket.** `(x + 3) × 2` with the unknown worth two, so the customer gets
+  // ten. It is first **for testing** — it is the newest mechanism on the board and
+  // this is the fastest way to reach it — and it is emphatically not where it
+  // belongs in a learning order: it asks for two machines, an order, a bracket and a
+  // resolve at once, which is four lessons the rest of this list introduces one at a
+  // time. Move it back to the end when the mechanism is settled, and take
+  // `showTutorial` with it — that flag belongs to whichever request is first.
+  //
+  // **This is the request the parenthesis exists for.** Without a bracket the run
+  // does what it has always done: the `×2` reaches back over the `+3`, folds its
+  // operand into `+6`, and the answer is `x + 6` — **eight**, not ten. The board is
+  // not wrong to do that; `x + 3 × 2` *is* eight. What the player has never been able
+  // to write is the other expression, and the bracket is the whole of it.
+  //
+  // Every way the tray can be used, so the answer is unique rather than asserted
+  // (the unknown is worth two throughout):
+  //
+  //   `+3 ×2` no bracket        `x + 6`   → 8
+  //   `×2 +3` no bracket        `2x + 3`  → 7
+  //   `+3 ×2` bracketing both   `x + 6`   → 8   (the fold happens inside the bracket)
+  //   `×2 +3` bracketing the `×` `2x + 3`  → 7
+  //   **`+3 ×2` bracketing the `+`  `2x + 6`  → 10**
+  //
+  // **The bracket has to open at the run's own left end**, which is the only place
+  // it may open on a board whose consist stands in the first cell — see
+  // `utils/precedence.js`, where a bracket that does not enclose the leading operand
+  // is deliberately not read. So the choice the player actually makes is *where to
+  // close it*, and closing it after the `+3` rather than after the `×2` is the whole
+  // question.
+  //
+  // **It resolves**, and it has to: the answer is `2x + 6`, which is two crates and
+  // six ones and reads as nothing in particular until the crates open. At the wall
+  // each opens into the two the legend claims, ten boxes land on the plate, and the
+  // readout fills to `10/10` — the same arithmetic that grades the delivery, so the
+  // sheet and the verdict cannot quote different numbers. Ten is comfortably inside
+  // the scale's rating of fifteen.
+  //
+  // **Two stations, three things to place.** The third cell stays plain conveyor,
+  // which is also where the closing bracket has room to stand if the player puts it
+  // at the wrong join and wants to see what that does.
+  {
+    label: 'x',
+    displayMode: 'visual',
+    worth: 2,
+    stations: 2,
+    resolve: true,
+    machinations: false,
+    showTutorial: true,
+    in: { crates: 1, units: 0 },
+    out: { crates: 0, units: 10 },
+    tray: [
+      { operator: '+', number: 3 },
+      { operator: '×', number: 2 },
+      { parenthesis: true },
+    ],
+  },
+
   // **Which operator?** One unit in, three back, one cell to fill, and two cards
   // carrying the *same number* — so the question is purely which operation that
   // number is attached to. `+2` gives 3 and `×2` gives 2, and the belt shows you
@@ -106,7 +166,6 @@ export const REQUESTS = [
     stations: 1,
     resolve: false,
     machinations: true,
-    showTutorial: true,
     in: { crates: 0, units: 1 },
     out: { crates: 0, units: 3 },
     tray: [
