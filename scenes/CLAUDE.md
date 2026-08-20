@@ -116,3 +116,77 @@ Five cases are worth keeping straight, all verified on live runs: `1 + 3 × 2 = 
 The approach clamps with `Math.max` so the row **never travels right to left**. A row wide enough to reach the wall from the exit cell is already lying across it, and winding it back to line up would be the one moment in the run where the cargo goes backwards; it feeds from where it stands instead, and the boxes already past the rule are cut off by the clip, which is the truth — they are in the pipe.
 
 **This mode keeps the collection model rather than departing from it** — the earlier "one crate carrying a number" sketch is gone. That has a cost the drawing cannot hide: **a collection outgrows its cell almost immediately.** `3x + 9` is 384px against a 96 pitch. The `Tally` answers this at the *end* of the run and nowhere else. See the rough edges.
+
+
+## Or onto a plane instead of a plate
+
+`_buildPlot` and `_receive`, when a request says `plot`. **Everything above this is
+unchanged** — the run-out, the entrance, the crossing, a crate opening at the mouth
+and sending what it is worth over one box at a time. What comes off is the **scale
+behind the wall**, and nothing else.
+
+So a box that has crossed has nowhere to land. It **goes** — fading where it stands,
+because it has already made its crossing and moving it again would be a second
+journey to nowhere — and what it leaves behind is a **mark one unit higher on a
+plane**. `Tally.weighing = false` is the whole of taking the scale off: the rule and
+the bore are the wall, and `boreX` and `mouthX` go on meaning the same thing however
+the answer is being read.
+
+**Why a plane says something a scale cannot.** A run is a function evaluated once:
+something went in, the chain acted on it, something came out. A scale can only report
+how much came out. The mark stands at `(input, count)` — how much came out **of what
+went in** — and the clear paper either side of it is the other inputs the same chain
+could have been given.
+
+- **Plotting turns resolving *on*.** The boxes crossing the bore are what raise the
+  mark, so a plotting request has to discharge; it is a different thing to land on,
+  not a different ending. This is the opposite of what the flag looked like it should
+  do and is worth not getting backwards.
+- **The mark is never filled here.** Open means a coordinate that has been *named*,
+  filled means one that has been *met* — and nothing meets it yet, because no line is
+  drawn through it. When the chain can be evaluated as a function of x rather than at
+  the one value the consist carries, `Plot` will draw that line and ink the mark in as
+  the pen reaches it. That mechanism is already built and waiting for a caller; see
+  [`components/graphing/CLAUDE.md`](../components/graphing/CLAUDE.md).
+- **The box going and the mark rising are one event on one beat**, started together
+  rather than in turn — the same way a machine's turn starts its three moves
+  together. That is what says the height is where the box went.
+- **A negative box lowers the mark**, by the same rule the scale cancels on.
+  `Tally.signOf` is the one place that knows what a box crossing is worth, and it is a
+  static so both readouts can ask it.
+- **It is a rebuild per request, not a `visible` flag.** The window, the unit and the
+  mark are derived from *this* request's numbers — a plane wide enough for every
+  request would be too small to read any of them — so `load` throws it away and
+  remakes it, beside `_buildVariableLegend` and for the same reason.
+- **The plane is a corner, not a box: quadrant one only.** The origin stands ten
+  inside the drawing area's bottom-right — clear of the wall's rule to its left, clear
+  of the bottom of the sheet underneath — and everything is drawn up and to the right
+  of it, because a run produces a count and an input and neither is ever negative. An
+  axis that *starts* at zero carries no arrowhead there, which is `Axis._endsAt`.
+- **The plane carries its own ground.** The sheet's dot grid runs under everything on
+  it, and a graph read against two rulings at once is a graph nobody can read — the
+  dots fall between the plane's own lines and the eye joins them up. So
+  `CoordinatePlane` is asked for `ground: true` and lays a panel of the paper's own
+  stock, with a hairline edge, behind itself. The bench does not need one because it
+  hides `sheet.grid` outright; a plane sharing a sheet with a run cannot.
+- **The panel is placed by measurement, and it is the panel that is ten inside the
+  corner rather than the origin.** On a quadrant-one window the numerals hang
+  *outside* the ruling on exactly the two sides facing the corner — measured, thirteen
+  past the wall's rule and eleven below the drawing area — so an origin placed
+  literally ten in puts its own scale on the run's side of the equals sign and in the
+  bottom margin. `_plotExtent` reserves generous room for them when sizing, and
+  `_buildPlot` then positions off `getLocalBounds()`, because only the built plane
+  knows how wide its own figures are. The panel is inset from the drawing area on all
+  four sides, not just the two it is anchored to: the sheet frames its drawing with a
+  hairline already, and a second one a few pixels inside it reads as a mistake.
+- **The unit comes out at 28 on the live board** — just under a carrier. `_plotUnit`
+  takes the largest whole pixel that fits and clamps it to `GRID_UNIT_SIZE`, so it is
+  derived rather than arranged; what stops it reaching a carrier exactly is the room
+  the numerals take out of the corner.
+- **The legend stays on the sheet** and has to: it is what a crate opens into, and
+  with the readout gone it is the only thing left stating what the unknown is worth —
+  which is the x the mark stands at.
+- **The mark is not a verdict.** `booth.js` still grades, and it reads `contents`
+  rather than looking at the paper. A count past the top rule parks the mark on it
+  while `_marked` keeps the true number, the same way the scale's rating caps the
+  pile.

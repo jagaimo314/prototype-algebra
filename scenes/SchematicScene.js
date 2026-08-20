@@ -16,6 +16,8 @@ import { Consist } from '../components/schematics/Consist.js';
 import { DriveLever } from '../components/schematics/DriveLever.js';
 import { Ledger } from '../components/schematics/Ledger.js';
 import { Tally } from '../components/schematics/Tally.js';
+import { CoordinatePlane } from '../components/graphing/CoordinatePlane.js';
+import { PlotPoint } from '../components/graphing/PlotPoint.js';
 import { DebugButton } from '../components/DebugButton.js';
 import { VariableLegend } from '../components/schematics/VariableLegend.js';
 import { UnitTile } from '../components/units/UnitTile.js';
@@ -105,6 +107,50 @@ export class SchematicScene extends Container {
   // Which way the deck runs. Only the rotation arrows change — the whole point
   // of the apparatus is that the inverse costs nothing to draw.
   static RUN_DIRECTION = 1;
+
+  // **The other way of reading what came off the run.** A request says `plot`,
+  // the scale comes off the wall, and every box that crosses the bore raises a
+  // mark on a plane instead of landing on a plate. See `_buildPlot`.
+  static PLOT = {
+    // How far the **panel** stands inside the drawing area's bottom-right corner:
+    // this much clear of the wall's rule on the left, and this much clear of the
+    // bottom of the sheet underneath.
+    //
+    // **The panel's edge and not the origin**, which is a deliberate reading of
+    // "ten in". The numerals of a quadrant-one plane hang *outside* the ruling on
+    // exactly the two sides that face the corner — measured, thirteen past the
+    // wall's rule and eleven below the sheet's drawing area — so an origin placed
+    // literally ten in puts its own scale on the run's side of the equals sign
+    // and in the bottom margin. Ten from the panel is what "ten in" looks like.
+    originGap: 10,
+
+    // Room the numerals and the panel's margin take outside the ruling, on the
+    // two sides that face the corner. **Only used for sizing**: where the plane
+    // actually lands is measured off its own bounds once it is built, so these
+    // have to be generous rather than exact.
+    reserve: { left: 34, bottom: 32 },
+
+    // Clear paper past the two values that have to be on the window, in units.
+    // The y padding is the larger because the answer is what the eye goes to, and
+    // a mark on the top rule reads as one that ran out of paper.
+    xPad: 1,
+    yPad: 2,
+
+    // Graph paper's own zones, and the numerals land on them.
+    majorEvery: 5,
+
+    // Under this a numeral has no room to stand, so the figures thin out to the
+    // heavy lines — see `_buildPlot`.
+    crowdedUnit: 20,
+
+    // The floor on the unit. Below this the drawing is illegible whatever the
+    // zone spacing, and the plane should be refused rather than drawn.
+    minUnit: 10,
+
+    // What one box crossing is worth in time. The box fades and the mark rises
+    // over the same beat, which is what makes them one event.
+    riseMs: PlotPoint.MOVE_MS,
+  };
 
   // What the board plays when nobody hands it a request: the unknown going in,
   // both operators on offer. It lives here so game.html stays a two-line file.
@@ -431,6 +477,240 @@ export class SchematicScene extends Container {
     return BELT.x + this.cells * BELT.cellPitch + ConveyorBelt.OUTER_RADIUS;
   }
 
+  // **The scale taken off, and a plane put behind the bore in its place.**
+  //
+  // The wall stays and so does the hole in it: a box still runs out to the
+  // entrance, still crosses, and a crate still opens at the mouth and sends what
+  // it is worth over one box at a time. What changes is only what a box lands
+  // *on*. A scale takes it and stands it in a course; a plane has nowhere to put
+  // a box — a mark is a place, not a pile — so the box goes and the **mark rises
+  // by one**.
+  //
+  // **Why a plane says something a scale cannot.** A run is a function evaluated
+  // once: something went in, the chain acted on it, something came out. A scale
+  // can only report how much came out. The mark stands at `(input, count)`, so
+  // it says how much came out **of what went in** — and the clear paper either
+  // side of it is the other inputs the same chain could have been given, which is
+  // the whole of why this is worth drawing.
+  //
+  // **The mark is never filled here.** Open means a coordinate that has been
+  // named and filled means one that has been *met*, and nothing on this board
+  // meets it yet: there is no line drawn through it. When the chain can be
+  // plotted as a function of x rather than evaluated at the one value the consist
+  // carries, the line will pass through this point and `Plot` will ink it in —
+  // which is the mechanism already sitting in that component waiting for a
+  // caller. Until then the run marks a place and does not claim to have met it.
+  //
+  // Three consequences:
+  //
+  // - **Plotting needs the bore, so it turns resolving *on*** rather than off
+  //   (see `_setResolving`). The boxes crossing are what raises the mark; a
+  //   plotting request that did not discharge would have nothing to count.
+  // - **The window depends on the request**, so this is a rebuild and not a
+  //   `visible` flag: a plane wide enough for every request would be too small to
+  //   read any of them. `_buildVariableLegend` is remade per request for the same
+  //   reason and this sits beside it in `load`.
+  // - **The legend stays on the sheet** and has to. It is what a crate opens
+  //   into, and with the readout gone it is also the only thing left stating what
+  //   the unknown is worth — which is the x the mark stands at.
+  _buildPlot(request) {
+    this.plane?.removeFromParent();
+    this.plane?.destroy({ children: true });
+    this.plane = null;
+    this.mark = null;
+    this._marked = 0;
+
+    this._plotting = Boolean(request.plot);
+
+    // The rule and the bore either way; the post, the plate and the readout only
+    // when something is being weighed on them. See `Tally.weighing`.
+    if (this.tally) this.tally.weighing = !this._plotting;
+    if (!this._plotting) return;
+
+    if (!this.tally) {
+      throw new Error('A plotted answer is read off boxes crossing the bore, and this board has no wall');
+    }
+
+    const window = this._plotWindow(request);
+    const unit = this._plotUnit(window);
+
+    this.plane = new CoordinatePlane({
+      xRange: [window.xMin, window.xMax],
+      yRange: [window.yMin, window.yMax],
+      unit,
+      majorEvery: SchematicScene.PLOT.majorEvery,
+
+      // A numeral at every unit needs room for one. Below `crowdedUnit` they stop
+      // being a scale and become a ruled band of type, so the figures thin out to
+      // the heavy lines and the graduations carry the counting.
+      labelEvery: unit >= SchematicScene.PLOT.crowdedUnit ? 1 : SchematicScene.PLOT.majorEvery,
+
+      // **The paper under it.** The sheet's dot grid runs beneath everything on
+      // it, and a graph read against two rulings at once is a graph nobody can
+      // read — the dots fall between the plane's own lines and the eye joins them
+      // up. The bench does not need this because it hides the sheet's grid
+      // outright; a plane sharing a sheet with a run cannot.
+      ground: true,
+    });
+
+    // **Placed by measurement, against the panel rather than the origin.** Only
+    // the built plane knows how wide its own numerals are — and on a quadrant-one
+    // window they hang outside the ruling on exactly the two sides that face the
+    // corner. Measured here rather than reserved exactly, so the drawing lands
+    // where it is meant to whatever the figures come out at.
+    const corner = this._plotCorner();
+    const bounds = this.plane.getLocalBounds();
+
+    this.plane.position.set(
+      Math.round(corner.left - bounds.x),
+      Math.round(corner.bottom - (bounds.y + bounds.height)),
+    );
+    this.sheet.addChild(this.plane);
+
+    // The mark, standing on the axis at the input with nothing counted yet. It
+    // exists before the run because the run is what *moves* it: a value starting
+    // at zero and climbing is the drawing, and a mark that appeared part-way up
+    // would be an answer arriving rather than one being counted out.
+    this.mark = new PlotPoint({ plane: this.plane, x: this._plotInput(), y: 0 });
+    this.plane.addChild(this.mark);
+  }
+
+  // **Where the plane stands, and it is a corner rather than a box.** The
+  // drawing area's bottom-right, brought in by `originGap` on both sides: clear
+  // of the wall's rule to the left of it, clear of the bottom of the sheet
+  // underneath. Everything the plane draws is up and to the right of here, which
+  // is the whole reason the window is quadrant one — a run produces a count and
+  // an input, and neither of them is ever negative.
+  //
+  // **This is the panel's bottom-left corner, not the origin's** — see
+  // `PLOT.originGap`. The plane is positioned against it by measurement in
+  // `_buildPlot`, because only the built plane knows how wide its own numerals
+  // are.
+  _plotCorner() {
+    const { originGap } = SchematicScene.PLOT;
+
+    return {
+      left: TALLY.x + originGap,
+      bottom: SHEET.height - SHEET.margin - originGap,
+    };
+  }
+
+  // The paper the *ruling* has to grow into.
+  //
+  // **The panel is inset `originGap` from the drawing area on all four sides**,
+  // not only the two it is anchored to: the sheet frames its drawing with a
+  // hairline of its own, and a second one a few pixels inside it reads as a
+  // mistake rather than as a panel. Off that, the panel's own margin and the
+  // arrowheads come off the far sides, and the reserved numerals off the near
+  // ones.
+  _plotExtent() {
+    const { reserve, originGap } = SchematicScene.PLOT;
+    const corner = this._plotCorner();
+    const clear = CoordinatePlane.OVERSHOOT + CoordinatePlane.GROUND_PAD;
+
+    return {
+      width: SHEET.width - SHEET.margin - originGap - corner.left - reserve.left - clear,
+      above: corner.bottom - reserve.bottom - (SHEET.topMargin + originGap) - clear,
+    };
+  }
+
+  // What goes in, as a number. A run is a function of what the consist starts
+  // as, so this is the x the mark stands at — for a request that hands over one
+  // crate, it is what the legend says the crate is worth.
+  _plotInput() {
+    return valueOf(this._request.in, this.unknownWorth);
+  }
+
+  // **The window is derived from the request, then widened to fill the paper.**
+  //
+  // Two values have to be on it — what goes in, and what was asked for — each
+  // with a margin of clear paper past it. That gives a window that is tall and
+  // thin, because a run turns a small input into a larger answer: for `x -> 10`
+  // with the unknown worth two it is three units across and twelve up.
+  //
+  // So the **height decides the unit** and the leftover width is given back to
+  // the x range rather than left as margin. That is not only cosmetic — the extra
+  // room is other inputs the same chain could have been given, which is the one
+  // thing a plane can say and a scale cannot.
+  _plotWindow(request) {
+    const { xPad, yPad } = SchematicScene.PLOT;
+
+    const input = this._plotInput();
+    const target = request.out ? valueOf(request.out, this.unknownWorth) : 0;
+
+    const window = {
+      xMin: 0,
+      xMax: Math.max(1, Math.ceil(input) + xPad),
+      yMin: 0,
+      yMax: Math.max(1, Math.ceil(target) + yPad),
+    };
+
+    const across = Math.floor(this._plotExtent().width / this._plotUnit(window));
+    window.xMax = Math.max(window.xMax, across);
+
+    return window;
+  }
+
+  // The largest whole pixel that fits the window in that corner, and **never
+  // larger than a carrier**: one unit is one box is what the rest of the board
+  // counts in, and a plane whose squares were bigger than the things it counts
+  // would be claiming a scale it does not have. On the live board it comes out at
+  // 28 — just under a carrier, and what is left of the corner once the numerals
+  // have their room.
+  _plotUnit(window) {
+    const { minUnit } = SchematicScene.PLOT;
+    const { width, above } = this._plotExtent();
+
+    // Quadrant one, so each span is its own maximum. A window with no extent on
+    // an axis constrains nothing there.
+    const per = (room, units) => (units > 0 ? room / units : Infinity);
+
+    const unit = Math.min(per(width, window.xMax), per(above, window.yMax));
+
+    return Math.max(minUnit, Math.min(GRID_UNIT_SIZE, Math.floor(unit)));
+  }
+
+  // **What becomes of a box once it is through the bore**, and the one line where
+  // the two readouts differ. Everything up to here — the run-out, the entrance,
+  // the crossing, a crate opening at the mouth — is the same on both boards.
+  _receive(box) {
+    if (!this._plotting) return this.tally.admit(box);
+
+    return this._raiseMark(box);
+  }
+
+  // **The box going and the mark rising are one event on one beat**, which is
+  // what says the height is where the box went. Started together rather than in
+  // turn, the same way a machine's turn starts its three moves together.
+  //
+  // A negative box lowers the mark, by the same rule the scale cancels on:
+  // `Tally.signOf` is the one place that knows what a box crossing is worth, and
+  // it is a static so that both readouts can ask it.
+  async _raiseMark(box) {
+    this._marked += Tally.signOf(box);
+
+    // **The paper is the cap**, the way the scale's rating is — a count past the
+    // top rule parks the mark on it rather than climbing off the drawing.
+    // `_marked` still holds the true number, and nothing reads the mark to grade:
+    // `booth.js` reads `contents`.
+    const height = Math.min(this._marked, this.plane.yMax);
+
+    await Promise.all([
+      this._retire(box),
+      this.mark.moveTo(this.mark.coordinate.x, height, { duration: SchematicScene.PLOT.riseMs }),
+    ]);
+  }
+
+  // A box that has been counted, going. It fades where it stands rather than
+  // travelling anywhere: it has already made its crossing, and moving it again
+  // would be a second journey to nowhere.
+  async _retire(box) {
+    await tween(box, { alpha: 0 }, SchematicScene.PLOT.riseMs);
+
+    box.removeFromParent();
+    box.destroy({ children: true });
+  }
+
   // Redraws the run as one belt per unbroken stretch of open cells. An empty
   // board is a single conveyor the whole length of the run; a machine in a cell
   // splits the belt it was standing on in two.
@@ -689,6 +969,12 @@ export class SchematicScene extends Container {
     this._setOfferedStations(request.stations ?? this._defaultStations);
     this._buildVariableLegend();
 
+    // **Whether the answer is plotted rather than weighed.** After the legend,
+    // which is where what an unknown is worth is stated — the plane's window is
+    // measured in units and a crate is only worth something once the legend says
+    // so — and before `_setResolving`, which it overrules.
+    this._buildPlot(request);
+
     // **Whether this request is resolved, or only built.** See `_setResolving`.
     // It has to come after the legend, because what the scale is asked for is
     // stated in units and a crate is only worth something once the legend says
@@ -811,8 +1097,12 @@ export class SchematicScene extends Container {
   // foot and the verdict can never quote two different numbers. A request with
   // no `out` (the default one) states no target and the readout falls back to
   // the scale's rating.
+  // **Plotting turns resolving on rather than off.** The mark is raised by boxes
+  // crossing the bore, so a plotting request has to discharge — it is a different
+  // thing to land *on*, not a different ending. What comes off instead is the
+  // scale behind the wall; see `_buildPlot` and `Tally.weighing`.
   _setResolving(request) {
-    this._resolving = (request.resolve ?? true) && Boolean(this.tally);
+    this._resolving = (this._plotting || (request.resolve ?? true)) && Boolean(this.tally);
 
     if (!this.tally) return;
 
@@ -1682,7 +1972,7 @@ export class SchematicScene extends Container {
   async _crossFromRow(boreX) {
     const unit = this.consist.detachLeading(this._cargoLayer);
     await this._crossBore(unit, boreX);
-    await this.tally.admit(unit);
+    await this._receive(unit);
   }
 
   // **The crossing itself**, and the one move every box that reaches the scale
@@ -1747,7 +2037,7 @@ export class SchematicScene extends Container {
     // its courses right to left so that nothing ever crosses anything.
     for (const unit of units) {
       await this._crossBore(unit, boreX);
-      await this.tally.admit(unit);
+      await this._receive(unit);
     }
 
     await retireCarrier(crate);

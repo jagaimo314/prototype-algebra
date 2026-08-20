@@ -172,6 +172,9 @@ export class Tally extends Container {
     this.addChild(this.wall);
 
     this._drawReadout();
+
+    // Everything above is drawn; this is what says it is all *for* weighing.
+    this.weighing = true;
   }
 
   // Where a box crosses, in the parent's space. The origin *is* the bore, so
@@ -247,6 +250,31 @@ export class Tally extends Container {
       .rect(this.postX - FOOT_WIDTH / 2, this.footY, FOOT_WIDTH, FOOT_THICKNESS)
       .stroke({ width: Tally.OUTLINE_WIDTH, color: theme.line });
     this.addChild(foot);
+    this._foot = foot;
+  }
+
+  // **The scale, off — leaving the rule and the bore standing.**
+  //
+  // The three parts of this component do different jobs and only two of them
+  // are about weighing: the wall is *the equals sign*, with a hole in it for the
+  // answer to come through, and the post, plate and readout are the scale behind
+  // it. A board that sends what crosses somewhere else — onto a plane, say —
+  // still wants the first and has nothing to do with the second.
+  //
+  // It is a visibility switch and not a second component, because the bore is a
+  // place on the *wall* and `boreX` and `mouthX` have to keep meaning the same
+  // thing however the answer is being read. `admit` is simply never called.
+  get weighing() {
+    return this._weighing;
+  }
+
+  set weighing(value) {
+    this._weighing = value;
+
+    this._post.visible = value;
+    this._foot.visible = value;
+    this._pan.visible = value;
+    this._readout.visible = value;
   }
 
   // The plate and everything standing on it, in one container, so a drop is one
@@ -362,7 +390,11 @@ export class Tally extends Container {
   // else `admit` is never actually handed) reads as 0, which is what keeps the
   // cancellation check below from ever pairing a box with something that isn't a
   // signed unit.
-  static _sign(box) {
+  // What one box is worth as it crosses: a unit is one, a negative unit is minus
+  // one, anything else is not a thing this counts. **Public, because the scale is
+  // no longer the only thing counting what comes through the bore** — see
+  // `weighing`, and `SchematicScene._receive`. One rule, one place.
+  static signOf(box) {
     if (box instanceof NegativeUnitTile) return -1;
     if (box instanceof UnitTile) return 1;
     return 0;
@@ -378,7 +410,7 @@ export class Tally extends Container {
   // x is left to change.
   async admit(box) {
     const top = this._boxes.at(-1);
-    if (top && Tally._sign(box) !== 0 && Tally._sign(box) === -Tally._sign(top)) {
+    if (top && Tally.signOf(box) !== 0 && Tally.signOf(box) === -Tally.signOf(top)) {
       return this._cancel(box, top);
     }
 
