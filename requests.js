@@ -26,6 +26,27 @@
 //               arrives against what was asked for. Defaults to **true**, so a
 //               board built with a scale keeps it unless a request says
 //               otherwise.
+//   plot        whether the answer is **plotted** rather than weighed. The wall
+//               and the bore stay exactly as they are: the row still runs out to
+//               the entrance, each box still crosses, and a crate still opens at
+//               the mouth and sends what it is worth over one at a time. What
+//               comes off is the **scale behind the wall** — so a box that has
+//               crossed has nothing to land on, and it goes. What it leaves
+//               behind is a **mark climbing a plane** in the bottom-right corner
+//               of the sheet, one unit per box.
+//               A run is a function evaluated once, and a scale can only say how
+//               much came out. The mark stands at `(in, count)`, so it says how
+//               much came out **of what went in** — and the clear paper either
+//               side of it is the other inputs the same chain could have been
+//               given, which is what a plane can say and a scale cannot.
+//               **The mark is never filled.** Open means named, filled means
+//               *met*, and nothing meets it yet: there is no line drawn through
+//               it. When the chain can be plotted as a function rather than
+//               evaluated at the one value the consist carries, the line will
+//               pass through the mark and ink it in.
+//               **It turns `resolve` on rather than off** — the boxes crossing
+//               are what raise the mark, so a plotted request has to discharge.
+//               Defaults to **false**.
 //   showTutorial
 //               whether the room teaches the two gestures the board cannot teach
 //               by shape alone: a ring pulsing around the docket until it is
@@ -122,12 +143,30 @@ export const REQUESTS = [
   // close it*, and closing it after the `+3` rather than after the `×2` is the whole
   // question.
   //
-  // **It resolves**, and it has to: the answer is `2x + 6`, which is two crates and
-  // six ones and reads as nothing in particular until the crates open. At the wall
-  // each opens into the two the legend claims, ten boxes land on the plate, and the
-  // readout fills to `10/10` — the same arithmetic that grades the delivery, so the
-  // sheet and the verdict cannot quote different numbers. Ten is comfortably inside
-  // the scale's rating of fifteen.
+  // **It plots**, and it is the request `plot` was built on. The answer is `2x + 6`,
+  // which is two crates and six ones and reads as nothing in particular until the
+  // unknown is spent — so this run has to *state a number* one way or another. The
+  // wall states it by weighing: every crate opens into the two the legend claims and
+  // ten boxes stand on the plate. The plane states it as a **place**: the unknown is
+  // worth two, so two went in, ten came out, and the mark lands at `(2, 10)` — one
+  // point of the relationship these two machines are.
+  //
+  // **The discharge is unchanged and is the whole mechanism.** Six ones cross the
+  // bore, then each crate opens at the mouth into the two the legend claims and sends
+  // them over as well — ten boxes in all, each one raising the mark by one before it
+  // goes. So the answer is not announced at the end; it is **counted out**, and the
+  // mark ends at `(2, 10)` having climbed there a box at a time.
+  //
+  // **Every wrong arrangement ends somewhere else on the same line** — 8 for `+3 ×2`
+  // unbracketed, 7 for `×2 +3` — which is the argument for plotting this one rather
+  // than weighing it: on a scale a wrong answer is a smaller pile, and on a plane it
+  // is a different place.
+  //
+  // **`resolve` stays true, and `plot` needs it to be.** The boxes crossing the bore
+  // are what raise the mark, so this request discharges exactly as it always did —
+  // and it is also what keeps the `VariableLegend` on the sheet, which with the
+  // readout gone is the only thing left saying that the unknown is worth two. That
+  // claim is the x the mark stands at.
   //
   // **Two stations, three things to place.** The third cell stays plain conveyor,
   // which is also where the closing bracket has room to stand if the player puts it
@@ -138,6 +177,7 @@ export const REQUESTS = [
     worth: 2,
     stations: 2,
     resolve: true,
+    plot: true,
     machinations: false,
     showTutorial: true,
     in: { crates: 1, units: 0 },
