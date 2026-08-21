@@ -4,53 +4,89 @@ import { Booth } from '../components/booth/Booth.js';
 import { Desk } from '../components/booth/Desk.js';
 import { Customer } from '../components/booth/Customer.js';
 import { DeliveryHint } from '../components/booth/DeliveryHint.js';
-import { Docket } from '../components/booth/Docket.js';
+import { Parcel } from '../components/booth/Parcel.js';
+import { Printer } from '../components/booth/Printer.js';
 import { RequestNote } from '../components/RequestNote.js';
 import { tween } from '../utils/animate.js';
 import { theme } from '../theme.js';
-import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, DESK_NOTE, DELIVERY_HINT } from '../layout.js';
+import {
+  BOARD,
+  BOOTH,
+  DESK,
+  PRINTER,
+  PARCEL,
+  PARCEL_OUT,
+  PARCEL_HANDOVER,
+  CUSTOMER,
+  DESK_NOTE,
+  DELIVERY_HINT,
+  LOAD_HINT,
+} from '../layout.js';
 
-// The room: a service window with somebody at it, a desk, and two pieces of
-// paper lying on it — the blank work order, and the note saying what is wanted.
+// The room: a service window with somebody at it, a desk with a press standing on
+// it, and the two things the customer hands across — the goods, and the work
+// order saying what to make of them.
 //
-// The scene owns the docket's whole life — it is destroyed and remade for every
-// attempt — and it owns the delivery test, because it owns the customer. What it
-// does **not** own is whether a delivery was right: it reports that one was made
-// and booth.js grades it. A room does not know arithmetic.
+// **The loop the room owns is a physical one now**, and that is the change this
+// scene exists to carry. It used to be: a docket lies on the desk, you tap it, you
+// come back, you hand it over. It is now: something is put *into* a machine, the
+// machine is opened and its plans are drawn, it is shut and run, and what comes
+// out of it is handed over. Five gestures instead of two, and every one of them is
+// a thing done to an object rather than a state change announced.
+//
+// The scene owns every piece of that except the drawing and the grading. It does
+// **not** own whether a delivery was right: it reports that one was made and
+// `booth.js` grades it. A room does not know arithmetic.
 //
 // Events:
-//   docketopened     — the docket was clicked; the drawing should be lifted
-//   docketdelivered  — the docket was released on the customer
+//   caseopened       — the press was opened; the drawing should be lifted out of it
+//   parceldelivered  — the printed goods were released on the customer
 export class CounterScene extends Container {
   static RETURN_MS = 240;
   static VERDICT_HOLD_MS = 620;
   static HANDOVER_MS = 300;
 
-  // Handing the note across the counter. Longer than a fade because it is a
+  // Handing something across the counter. Longer than a fade because it is a
   // **move** and not an appearance: something crosses the sill, comes down onto
   // the desk and settles, and `EASE.out` is what makes the last of that read as
   // being placed by a hand rather than stopping dead.
   static NOTE_MS = 520;
+  static PARCEL_MS = 560;
 
-  // **Half size in the room, full size on the drawing.** A `RequestNote` is
-  // authored at 200 × 150, which is right pinned to the table beside a 1088-wide
-  // sheet and much too big lying on a desk beside a 128px docket — it read as the
-  // subject of the room rather than as a slip that came with the order. Halved,
-  // it is a note; the docket is still the thing on that desk.
+  // **Full size, the same as the one pinned to the drawing.** A `RequestNote` is
+  // authored at 200 × 150 and both notes are now that: not two sizes, not one
+  // drawing at two distances — *the same sheet of paper*, which is the strongest
+  // form of the claim the single class exists to make. What the player is handed
+  // in the room and what is stuck to the table when they get to the board are
+  // indistinguishable, so there is nothing left to explain.
   //
-  // It is a **scale on the container**, not a second size on the class: one
-  // drawing, one set of proportions, and the two notes stay the same object seen
-  // at two distances — which is the whole argument for there being one class of
-  // them. Everything scales with it, the shadow and the heading included.
-  static NOTE_SCALE = 0.5;
+  // It was halved for a while, and the reason it went back is that the reason it
+  // was halved stopped being true. At 200 × 150 it *did* read as the subject of a
+  // desk whose only other object was a 240-wide docket. The desk now carries a
+  // 400-wide press standing in the middle of it, and against that the note is a
+  // slip of paper again — it is the machine that is the subject, and the note only
+  // had to stop competing with something that no longer exists.
+  //
+  // Kept as a constant rather than dropped, because `NOTE_ARRIVAL.scale` is a
+  // fraction *of* it: the travel grows the note on the way in, and how far it grows
+  // should follow how big it lands rather than be typed in twice.
+  static NOTE_SCALE = 1;
 
-  // Where it starts from, **relative to where it ends**. It comes in a little
-  // small and turned further off true than it lands — nearer the person, not yet
-  // put down — so the travel carries a scale and a rotation as well as a
+  // Where the note starts from, **relative to where it ends**. It comes in a
+  // little small and turned further off true than it lands — nearer the person,
+  // not yet put down — so the travel carries a scale and a rotation as well as a
   // position. `scale` is a fraction of `NOTE_SCALE` rather than an absolute one,
-  // so resizing the note in the room does not silently change how far it grows on
-  // the way in.
+  // so resizing the note does not silently change how far it grows on the way in.
   static NOTE_ARRIVAL = { scale: 0.78, tilt: 0.14 };
+
+  // The goods come in the same way and start the same amount small, for the same
+  // reason. They do not tilt: a tray is carried level.
+  static PARCEL_ARRIVAL = { scale: 0.72 };
+
+  // Between the press finishing and the tray clearing the slot. Not a pause for
+  // its own sake — the machine stops shuddering, and *then* something appears,
+  // which is what makes the second thing read as caused by the first.
+  static EJECT_DELAY_MS = 160;
 
   constructor(stage) {
     super();
@@ -96,40 +132,71 @@ export class CounterScene extends Container {
     this.desk.position.set(0, DESK.y);
     this.addChild(this.desk);
 
-    // **Under the docket**, so a docket being dragged passes over the arrow that
-    // asked for the drag rather than under it. Built once and kept for the
-    // scene's life — unlike the docket, which is thrown away every attempt —
-    // because it is about the *gesture* and not about any one sheet of paper.
+    // **The press, and it is the furniture of this desk.** It stands back near
+    // the wall and opens upward; everything else in the room is laid out around
+    // it. Built once and never replaced — a machine is not a sheet of paper, and
+    // remaking it every attempt would throw away the one object in this room the
+    // player is supposed to learn the shape of.
+    this.printer = new Printer();
+    this.printer.position.set(PRINTER.x, PRINTER.y);
+    this.addChild(this.printer);
+
+    // **Over the press and under the parcels.** Over, because the feed arrow's
+    // head lands on the hopper and an arrow pointing at a machine from behind it
+    // is pointing at nothing; under, because a tray being dragged should pass
+    // over the arrow that asked for the drag rather than beneath it. Both are
+    // built once and kept for the scene's life — unlike a parcel, which is thrown
+    // away every attempt — because they are about the *gestures* and not about
+    // any one tray.
+    this.loadHint = new DeliveryHint(LOAD_HINT);
+    this.addChild(this.loadHint);
+
     this.deliveryHint = new DeliveryHint(DELIVERY_HINT);
     this.addChild(this.deliveryHint);
 
-    // The docket lives above the desk, and is replaced often enough to deserve a
-    // layer of its own.
-    this._docketLayer = new Container();
-    this.addChild(this._docketLayer);
+    this.printer.on('caseopened', () => {
+      this.loadHint.stop();
+      this.emit('caseopened', this.printer);
+    });
+
+    this.printer.on('printpressed', () => this._runPress());
 
     // **The request is a note the customer hands over**, not a typed-up order on
     // a terminal. It is the same `RequestNote` the schematic pins in the sheet's
     // bottom-right corner, at the same size and on the same paper — so the note
-    // lying beside the docket and the note that comes up with the drawing are one
+    // lying on the desk and the note that comes up with the drawing are one
     // object, and the player never has to be told they are the same request.
     //
-    // **Last, so it lies over the docket's corner** — it was put on top of the
-    // paperwork. `eventMode: 'none'` is what keeps that free: the note takes no
-    // hits, so the docket underneath keeps its whole reach, and the request stays
-    // a statement rather than something the player can pick up and lose.
+    // `eventMode: 'none'`: it takes no hits, so a parcel dragged across it keeps
+    // its whole reach and the request stays a statement rather than something the
+    // player can pick up and lose.
     this.note = new RequestNote(stage);
     this.note.eventMode = 'none';
     this.note.visible = false;
     this.addChild(this.note);
+
+    // **Last, so the goods are over everything.** A tray is being *carried*, and a
+    // hand carrying something does not put it behind the machine it is aiming at
+    // or the paperwork it passes over. It is a layer of its own because a parcel
+    // is thrown away and remade for each leg of the loop while nothing else in
+    // this room is.
+    this._parcelLayer = new Container();
+    this.addChild(this._parcelLayer);
   }
 
-  get docket() {
-    return this._docket;
+  // The tray currently on the desk, whichever direction it is going. `booth.js`
+  // never needs to know which — it grades what was delivered, and only one parcel
+  // is ever loose in the room.
+  get parcel() {
+    return this._parcel;
   }
 
-  // A new customer walks up and asks for something. The docket arrives with
-  // them, because there is nothing to fill in until there is a request.
+  // ------------------------------------------------------------- the customer
+
+  // A new customer walks up and asks for something. **They hand over two
+  // things**: the goods, and the order. That is the whole reason the room changed
+  // shape — a work order is paper and a unit is cargo, and the press is fed the
+  // second one.
   async present(request) {
     this._request = request;
 
@@ -139,18 +206,24 @@ export class CounterScene extends Container {
     // the first request sets it; see `requests.js`.
     this._tutorial = Boolean(request.showTutorial);
 
+    this.printer.reset();
+
     // Written and put in their hand before they get to the glass — at the sill,
     // at nothing, so none of it is watched happening.
     this._readyNote(request);
 
     await this.customer.enter(CUSTOMER.x);
 
-    // In parallel: the work order comes out and the note comes across. They are
-    // one moment — the order being taken — and the note lands on the docket's
-    // corner, so a docket that arrived after it would be drawn over the thing
-    // that is supposed to be lying on top of it.
-    this.newDocket();
-    await this._handOverNote();
+    // In parallel: the goods come across and the order comes with them. They are
+    // one moment — the job being handed over — and they land in different places,
+    // so neither has to wait on the other.
+    await Promise.all([this._handOverParcel(request), this._handOverNote()]);
+
+    // **The ring asks for the one thing the room cannot show.** A press with an
+    // empty hopper looks exactly like a press with a full one, so what is taught
+    // first is the feed, and the case is not asked about until there is something
+    // in it to open onto.
+    if (this._tutorial) this.loadHint.drift();
   }
 
   // Puts the note where the travel starts and states the request on it.
@@ -174,10 +247,10 @@ export class CounterScene extends Container {
   }
 
   // **Handed through the window, not faded up on the desk.** It travels from the
-  // customer's centreline at the sill down to its rest over the docket's
-  // bottom-right corner, growing to full size and turning square-ish as it lands.
-  // The note is drawn after the desk, so on the way it passes in front of the
-  // wall the way a thing crossing a counter does.
+  // customer's centreline at the sill down to its rest at the right of the desk,
+  // growing to full size and turning square-ish as it lands. The note is drawn
+  // after the desk, so on the way it passes in front of the wall the way a thing
+  // crossing a counter does.
   _handOverNote() {
     const { rest } = DESK_NOTE;
     const { NOTE_SCALE: to, NOTE_MS: ms } = CounterScene;
@@ -189,83 +262,178 @@ export class CounterScene extends Container {
     ]);
   }
 
-  // A fresh docket on the desk. Called for the first attempt and for every retry
-  // — a refused docket is gone, and the next one is a new sheet of paper.
+  // **The goods, slid across the counter to the left.** A tray holding exactly
+  // what the request hands over, standing in the same carriers the run will carry —
+  // so what is pushed across the sill is literally what will be in the first cell
+  // when the case comes open.
   //
-  // **It is handed the request's own `in`**, which is what the drawing on it is of: the
-  // docket stands that cargo on its little belt, so the thing lying on the desk is already
-  // a picture of the board it opens onto rather than a generic sheet. Read off
-  // `this._request` rather than taken as an argument, because `present` has already set it
-  // and a retry has no new one to give — the same reason `_tutorial` is read there.
-  newDocket() {
-    this._clearDocket();
+  // The travel is dominantly **leftward**: it comes over the sill at
+  // `PARCEL_HANDOVER` and slides down the counter to `PARCEL`, ending on the
+  // machine's feed side. That is why the handover point is left of the customer's
+  // own centreline — see `layout.js`. Anything else would slide the tray over the
+  // top of the press to get where it is going.
+  //
+  // It is draggable from the moment it lands, and the only thing in the room that
+  // is.
+  _handOverParcel(request) {
+    const parcel = this._newParcel(request.in, PARCEL);
 
-    this._docket = new Docket(this._stage, { cargo: this._request?.in });
-    this._docket.position.set(DOCKET.x, DOCKET.y);
-    this._docket.alpha = 0;
-    this._docketLayer.addChild(this._docket);
+    const { PARCEL_ARRIVAL, PARCEL_MS: ms } = CounterScene;
+    const from = Parcel.originFor(PARCEL_HANDOVER);
 
-    // **The pulse has done its job the moment the docket is opened**, so it stops
-    // here rather than waiting to be told. A hint that outlived the action it
-    // asked for would be asking for it again.
-    this._docket.on('dockettapped', () => {
-      this._docket?.stopPulse();
-      this.emit('docketopened', this._docket);
+    parcel.position.set(from.x, from.y);
+    parcel.scale.set(PARCEL_ARRIVAL.scale);
+    parcel.alpha = 0;
+
+    return Promise.all([
+      tween(parcel.position, { x: PARCEL.x, y: PARCEL.y }, ms),
+      tween(parcel.scale, { x: 1, y: 1 }, ms),
+      tween(parcel, { alpha: 1 }, ms),
+    ]);
+  }
+
+  // One parcel at a time, and it is always `this._parcel`. Whichever direction it
+  // is going, the drop handler is the same one — where it may be released is the
+  // parcel's *contents*' business, and that is read off the printer's state rather
+  // than off a flag kept here.
+  //
+  // `rest` is where a released tray goes back to, and it is the one thing that
+  // differs between the two directions: the goods lie to the machine's left and
+  // the print lands to its right, because that is the order the desk reads in.
+  // Held here rather than looked up at drop time, so the parcel and its place are
+  // decided together.
+  _newParcel(contents, rest) {
+    this._clearParcel();
+
+    this._parcelRest = rest;
+    this._parcel = new Parcel(this._stage, {
+      contents,
+      displayMode: this._request?.displayMode,
+      label: this._request?.label,
     });
+    this._parcelLayer.addChild(this._parcel);
+    this._parcel.on('tiledragend', this._onParcelDropped, this);
 
-    // Picking the docket up is the delivery gesture beginning, so the arrow has
-    // said everything it has to say — on `pointerdown` rather than on the drop,
-    // because a hint still lying there under a docket in flight is a hint the
-    // player has already acted on.
-    this._docket.on('pointerdown', () => this.deliveryHint.stop());
-
-    this._docket.on('tiledragend', this._onDocketDropped, this);
-
-    const arriving = tween(this._docket, { alpha: 1 }, CounterScene.HANDOVER_MS);
-
-    // **A retry gets the ring back.** The player still has to open the docket,
-    // and this is the request that says they may not know that yet. The delivery
-    // arrow is not restarted with it — `booth.js` shows that one exactly once, on
-    // the first return from the drawing.
-    if (this._tutorial) arriving.then(() => this._docket?.pulse());
-
-    return arriving;
+    return this._parcel;
   }
 
-  // **The drag the room does not otherwise teach.** Called by `booth.js` the first
-  // time the player comes back from the schematic, and only for a request that
-  // asked to teach — the scene cannot decide this itself, because it does not know
-  // the drawing exists, let alone that somebody has just returned from it.
-  hintDelivery() {
-    if (!this._tutorial) return;
-    this.deliveryHint.drift();
+  _clearParcel() {
+    if (!this._parcel || this._parcel.destroyed) return;
+
+    this._parcel.removeFromParent();
+    this._parcel.destroy({ children: true });
+    this._parcel = null;
   }
 
-  _clearHints() {
-    this._docket?.stopPulse();
-    this.deliveryHint.stop();
-  }
+  // ---------------------------------------------------------------- the drops
+  //
+  // **Two destinations and one gesture.** A tray released on the press goes in;
+  // a tray released on the customer is handed over; anything else goes back where
+  // it was lying. Which of the two is legal at any moment is decided by the
+  // machine — `Printer.accepts` refuses unless the hopper is empty — so nothing
+  // here has to remember which half of the loop it is in.
 
-  _clearDocket() {
-    if (!this._docket || this._docket.destroyed) return;
-
-    // Before the destroy, not after: the ring's loop breaks on `destroyed` at its
-    // next beat, but a tween already in flight would go on writing to a destroyed
-    // Graphics for the rest of that beat.
-    this._docket.stopPulse();
-
-    this._docket.removeFromParent();
-    this._docket.destroy({ children: true });
-    this._docket = null;
-  }
-
-  _onDocketDropped(docket) {
-    if (this.customer.accepts(docket)) {
-      this.emit('docketdelivered', docket);
+  async _onParcelDropped(parcel) {
+    if (this.printer.accepts(parcel)) {
+      await this._feed(parcel);
       return;
     }
 
-    tween(docket, { x: DOCKET.x, y: DOCKET.y }, CounterScene.RETURN_MS);
+    if (this.printer.state === Printer.STATE.PRINTED && this.customer.accepts(parcel)) {
+      this.emit('parceldelivered', parcel);
+      return;
+    }
+
+    const rest = this._parcelRest ?? PARCEL;
+    tween(parcel.position, { x: rest.x, y: rest.y }, CounterScene.RETURN_MS);
+  }
+
+  // Into the hopper. The tray sinks and is gone, the machine takes what was in it,
+  // and the case becomes something that can be opened.
+  async _feed(parcel) {
+    this.loadHint.stop();
+
+    const contents = parcel.contents;
+
+    await parcel.sink(this.printer.hopperMouth());
+    this._clearParcel();
+
+    this.printer.load(contents);
+
+    // **Now the case is worth asking about**, and not before: a ring around an
+    // empty machine would be asking for a thing that does nothing.
+    if (this._tutorial) this.printer.pulse();
+  }
+
+  // ---------------------------------------------------------------- the press
+
+  // The drawing is being lifted out. Called by `booth.js`, which owns the
+  // transition — the room knows how its own lid moves and nothing else.
+  openCase() {
+    return this.printer.openCase();
+  }
+
+  closeCase() {
+    return this.printer.closeCase();
+  }
+
+  // **There are plans in the machine worth running.** Called on the way back from
+  // the drawing, by the only file that can tell — `CounterScene` does not know the
+  // schematic exists, let alone whether what is on it can be evaluated. It only
+  // latches; the plunger lights when the lid comes down, because arming a machine
+  // whose case is standing open would put a live control under a drawing.
+  //
+  // `ready` false leaves the press loaded and dark, which is the room's whole way
+  // of saying *the plans are not finished*: the case can be opened again and
+  // nothing else can happen.
+  armPress(ready = true) {
+    if (ready) this.printer.arm();
+    else this.printer.disarm();
+  }
+
+  // Running it: the machine works, and then the goods clear the slot.
+  //
+  // **`printing` is the room asking what it is about to make.** It fires before
+  // anything moves and it is answered synchronously — whoever knows the arithmetic
+  // sets `result` in the handler, and by the time the press has finished shuddering
+  // the tray has something to hold. That one event is the whole of the seam: the
+  // room runs a machine and has no idea what a machine does.
+  //
+  // It is asked **at the press**, not stored when the case shut, because pressing
+  // the plunger is when the answer is made. Nothing between the two could change
+  // it — the board is behind a closed lid — but a result computed at one moment and
+  // printed at another is a result that could be stale, and there is no reason to
+  // own that.
+  async _runPress() {
+    this.emit('printing', this.printer);
+
+    await this.printer.print();
+    await pause(CounterScene.EJECT_DELAY_MS);
+
+    const parcel = this._newParcel(this._result, PARCEL_OUT);
+    await parcel.eject(this.printer.slotMouth(), PARCEL_OUT);
+
+    this.emit('printed', parcel);
+
+    // **The delivery is the one gesture the room does not otherwise teach.** The
+    // player has just watched something come out of a machine and is looking at
+    // the same desk they were looking at before; nothing about a tray says it now
+    // has somewhere to go.
+    if (this._tutorial) this.deliveryHint.drift();
+  }
+
+  // What the press will produce. Set by `booth.js` off the run's own output, so
+  // the tray that comes out of the slot holds exactly what came off the end of the
+  // belt — right or wrong, which is the point: the machine prints what the plans
+  // make and the customer is the one who decides.
+  set result(contents) {
+    this._result = contents;
+  }
+
+  _clearHints() {
+    this.printer.stopPulse();
+    this.loadHint.stop();
+    this.deliveryHint.stop();
   }
 
   // ------------------------------------------------------------- the verdict
@@ -273,41 +441,55 @@ export class CounterScene extends Container {
   // The wash is the whole feedback channel, in keeping with a board that carries
   // no words. Green and red are already what the palette means by right and
   // wrong; nothing here says why.
+  //
+  // **It washes the tray and not what is standing in it.** `Parcel` paints its
+  // carriers into a layer of their own, so `setColor` reaches the box and leaves
+  // the goods alone: the crate the player made does not turn red, the tray it was
+  // refused in does.
 
   async accept() {
     this._clearHints();
-    this._docket.eventMode = 'none';
-    this._docket.setColor(theme.correct);
+    this._parcel.eventMode = 'none';
+    this._parcel.setColor(theme.correct);
 
     await pause(CounterScene.VERDICT_HOLD_MS);
 
-    // They take it with them. The docket goes when they do, and so does the note
-    // — the request has been met, and a note still lying on the desk would be
+    // They take it with them. The tray goes when they do, and so does the note —
+    // the request has been met, and an order still lying on the desk would be
     // asking for something nobody is waiting for any more.
     await Promise.all([
       tween(this.note, { alpha: 0 }, CounterScene.HANDOVER_MS),
-      tween(this._docket, { alpha: 0 }, CounterScene.HANDOVER_MS),
+      tween(this._parcel, { alpha: 0 }, CounterScene.HANDOVER_MS),
       this.customer.leave(),
     ]);
 
-    this._clearDocket();
+    this._clearParcel();
     this.note.visible = false;
   }
 
-  // Refused. **The customer stays** — they still want what they asked for — and a
-  // clean docket comes back out. **The note stays too, and is not handed over
-  // again**: it is the same request, and re-issuing it would say the customer had
-  // changed their mind. Nothing explains the refusal, so the only place to look
-  // for the reason is the drawing.
+  // Refused. **The customer stays** — they still want what they asked for — and
+  // **the machine keeps what it was given**: the goods went in, they were not
+  // wrong, and making the player feed the hopper again would be charging them for
+  // somebody else's mistake. What is thrown away is the print, and the plans it
+  // came from. **The note stays too, and is not handed over again**: it is the
+  // same request, and re-issuing it would say the customer had changed their mind.
+  //
+  // Nothing explains the refusal, so the only place to look for the reason is the
+  // drawing — which is exactly where the player is about to go back to, because
+  // the case is loaded and shut and opens on a board that has been cleared.
   async refuse() {
     this._clearHints();
-    this._docket.eventMode = 'none';
-    this._docket.setColor(theme.incorrect);
+    this._parcel.eventMode = 'none';
+    this._parcel.setColor(theme.incorrect);
 
     await pause(CounterScene.VERDICT_HOLD_MS);
-    await tween(this._docket, { alpha: 0 }, CounterScene.HANDOVER_MS);
+    await tween(this._parcel, { alpha: 0 }, CounterScene.HANDOVER_MS);
 
-    await this.newDocket();
+    this._clearParcel();
+
+    // Back to a machine with goods in it and no plans worth running: the case can
+    // be opened again, and the plunger is dark until something is driven in it.
+    this.printer.reload();
   }
 }
 

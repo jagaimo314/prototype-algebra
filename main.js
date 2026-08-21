@@ -24,6 +24,14 @@ import { REQUEST_SETS } from './requests.js';
 // conventionally read at a glance and the art already carries a title, so the
 // button says what it does.
 //
+// **The artwork is out of date and is left that way on purpose.** It shows a cream
+// drawing sheet in a wooden frame, which is a picture of a board that has been
+// retired: there is no drafting table any more and the paper is no longer a cream.
+// Everything else on this page is palette-driven and moved on its own — the START
+// plate and the popup are `theme.stock` on `theme.line`, the backdrop is
+// `theme.backdrop` — so the image is the only thing still holding the old colours.
+// Correcting it in code was tried and pulled; see `createSplash`.
+//
 // **START doesn't navigate — it opens a popup**, a small paper-stock panel over
 // a darkened scrim, holding one button per `requests.js` request set. `main.js`
 // reads the same `REQUEST_SETS` array `booth.js` resolves a `?set=` against, so a
@@ -105,6 +113,19 @@ await loadArtwork(SPLASH_TEXTURE);
 // contain, anchored so nothing the layout depends on can end up off-centre.
 // The source is close enough to the board's own 8:5 ratio (1586x992 against
 // 1280x800) that cover crops almost nothing either way.
+//
+// **The image is shown untouched, and one thing was tried and pulled.** A
+// `ColorMatrixFilter` graded the warm cast out of it — desaturate almost to grey,
+// then a per-channel multiply to put a cool lean back — and on paper it landed
+// where it was aimed: the cream within a point of the new `sheet`, the wooden
+// border a neutral dark, the black line art still exactly `theme.line`. It looked
+// **muddy**. Taking the colour out of a painting is not the same as changing what
+// colour it is; what it actually did was flatten every value in the poster towards
+// the middle and leave nothing with any life in it.
+//
+// It is the same lesson the desk's gradient taught (see `components/booth/`): a
+// correction laid over a drawing reads as a correction. **The art is left alone
+// until it can be repainted** — see the rough edges in `../CLAUDE.md`.
 function createSplash() {
   const layer = new Container();
 

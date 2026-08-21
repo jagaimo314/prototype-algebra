@@ -97,10 +97,10 @@ document.getElementById('app').appendChild(app.canvas);
 
 app.stage.eventMode = 'static';
 
-// A flat fill rather than a `DraftingTable`, the same call `test/pylon.js`,
+// A flat fill rather than a `CaseInterior`, the same call `test/pylon.js`,
 // `test/inverse.js` and `test/parenthesis.js` make: this bench is about a
-// drawing on the paper, and the grain would only be one more thing under it.
-app.stage.addChild(new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.table));
+// drawing on the paper, and the component would only add a rim these benches have no use for. It used to say `DraftingTable` and mean the wood grain; the ground is the press's own interior now, so what is skipped is the edge rather than a texture.
+app.stage.addChild(new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.pressInterior));
 
 // ------------------------------------------------------------------ the plane
 

@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 
 // Multi-page build. Without this, `vite build` only bundles `index.html` —
 // `booth.html` and `game.html` (the actual game) never make it into `dist/`.
-// The ten `test/` harnesses are deliberately left out: they're dev-server-only
+// The twelve `test/` harnesses are deliberately left out: they're dev-server-only
 // per test/CLAUDE.md, and listing them here would ship debug pages with the demo.
 //
 // `base` is set for deployment as a subpage at brycewalters.dev/unknown-works/ —

@@ -239,9 +239,9 @@ app.stage.eventMode = 'static';
 const board = new Container();
 app.stage.addChild(board);
 
-// The table. A flat fill rather than a `DraftingTable` — this bench is about what happens on
-// the paper, and the grain would only be one more thing under it.
-board.addChild(new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.table));
+// The table. A flat fill rather than a `CaseInterior` — this bench is about what happens on
+// the paper, and the component would only add a rim these benches have no use for. It used to say `DraftingTable` and mean the wood grain; the ground is the press's own interior now, so what is skipped is the edge rather than a texture.
+board.addChild(new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.pressInterior));
 
 // The paper, at exactly the size and place it has on the real board, and it **does not move**.
 const paper = new Sheet({

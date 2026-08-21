@@ -16,11 +16,42 @@ there, and the components a scene composes are documented in their own folders
 - **`SchematicScene`** takes the stage (because `Tile` follows drags with a
   stage-level listener) and a request. It emits `runcomplete` and `schematicclosed`.
   **It does not know who asked or whether the answer was right.**
-- **`CounterScene`** owns the customer and the docket, and emits `docketopened` /
-  `docketdelivered`. **It does not know any arithmetic.**
+- **`CounterScene`** owns the customer, the press and the goods, and emits
+  `caseopened`, `printing` and `parceldelivered`. **It does not know any
+  arithmetic** — `printing` is it saying *I am about to make something*, and
+  whoever knows sets `counter.result` in the handler. That one exchange is the
+  whole of the seam: the room ejects a faithful tray of whatever the chain made,
+  right or wrong, and has no opinion about which.
 - `booth.js` is the only file that knows both. It owns the stage, the transition and
   the grading, and nothing else. That loop — the lift, the retry, the request list —
   stays in the root file, because it is the game rather than the scene.
+
+## The chain is read, not run
+
+**`SchematicScene.evaluate()` works the board out with nothing moving**, and it is
+what the booth's plunger asks. The lever used to be the only thing that could turn
+a board into an answer — so `booth.js` armed the press on `runcomplete`, RETURN
+stayed dim until the lever was thrown, and watching the run was a toll on the way
+to the customer rather than something worth doing.
+
+Three things fall out of the change, and they are all in that direction:
+
+- **`evaluate` is the drive with the drawing taken out.** Same `nextOperation`,
+  same `foldedNumber`, same `applyOperator`. Deliberately not a second
+  implementation of the arithmetic: two would drift, and the one that drifted would
+  be this one, because the drive is the one the player watches.
+- **It starts from `_opening`, not `_contents`.** `_contents` is what is standing on
+  the deck now and a drive rewrites it at every step; `_opening` is what `load` put
+  there. That is the property that makes the two paths one answer — evaluating gives
+  the same result whether or not the lever was ever thrown.
+- **RETURN is open from the first frame**, and the press is armed on
+  `schematic.chainReady` — the same `requiresFilledStations` rule the lever obeys,
+  read off the scene rather than copied into the root file so the two controls can
+  never disagree about whether there is an expression on the paper.
+
+`runcomplete` is still emitted and nothing in the game listens. It is the only way
+anything outside can know the **animation** has ended, which is a different question
+from what the chain comes to.
 
 Everything below is `SchematicScene`: what the board is, how a run happens, and why
 it happens in that order.

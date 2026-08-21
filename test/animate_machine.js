@@ -141,7 +141,7 @@ document.getElementById('app').appendChild(app.canvas);
 // Nothing on this page is interactive — the controls are HTML and everything on the
 // paper is a specimen. See the `eventMode` lines in `buildRig`.
 //
-// The fixed board, scaled to fit. Bare paper rather than a `DraftingTable` and a
+// The fixed board, scaled to fit. Bare paper rather than a `CaseInterior` and a
 // `Sheet`: the furniture would say this is a board, and it is a bench.
 const paper = new Container();
 app.stage.addChild(paper);

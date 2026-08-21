@@ -5,6 +5,22 @@ import { UnitTile } from '../units/UnitTile.js';
 import { tween } from '../../utils/animate.js';
 import { theme } from '../../theme.js';
 
+// **DEPRECATED: nothing builds a Docket any more.** `Printer` replaced it — the
+// drawing lives inside a machine's case now, and the miniature board this class
+// painted is painted on that machine's platen instead (`Printer._paintPlaten`,
+// which is this file's `_paintRun` at twice the authored size).
+//
+// It is kept for the same reason `Monitor` is: it is a finished drawing with a
+// worked-out argument attached to it, and the argument is the part that would be
+// expensive to have twice. Two things in it are still live claims about the game
+// and neither moved when the docket did — **the small thing and the big thing
+// have to be the same thing** (`ASPECT`, now `Printer.ASPECT`), and **a tap is not
+// a zero-distance drag** (`TAP_SLOP` and `_onDragEnd`, which is the only place on
+// this board that has ever had to tell the two apart). If a tappable sheet of
+// paper ever comes back, it comes back from here.
+//
+// Everything below is as it was.
+//
 // The one thing on the desk: the work order, drawn as the drawing it opens.
 //
 // It is a **miniature of the schematic sheet** — paper stock, ruled border, and the run

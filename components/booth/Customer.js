@@ -80,10 +80,16 @@ export class Customer extends Container {
   // Dropzone reports. Dropzone rounds because machineAdjacency.js compares tile
   // edges with `===`; nothing on the delivery path does an equality test, so
   // there is nothing here for a fractional coordinate to break.
+  // **`tileHeight` where there is one.** Every tile on this board is square
+  // except the two that are not — a mounted `MachineTile`, and the `Parcel` the
+  // goods travel in — and both carry their height under that name. Measuring a
+  // 116 × 80 tray off its width alone would put its "centre" fourteen pixels
+  // below the middle of it, which is a hand's worth of reach on the one gesture
+  // that cannot be taken back.
   accepts(item) {
     const centre = item.parent.toGlobal({
       x: item.x + item.unitSize / 2,
-      y: item.y + item.unitSize / 2,
+      y: item.y + (item.tileHeight ?? item.unitSize) / 2,
     });
     const local = this.toLocal(centre);
 

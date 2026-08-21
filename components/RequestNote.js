@@ -26,12 +26,17 @@ import { theme } from '../theme.js';
 // what it is. It draws no sheet, no run and no room: paper, a tilt, and a row
 // somebody else states.
 //
-// **It is drawn once and shown at two sizes.** The schematic pins it at its
-// authored 200 × 150; the room lays it on the desk at half that
-// (`CounterScene.NOTE_SCALE`), because a full-size note beside a 128px docket
-// reads as the subject of the room rather than as a slip that came with the
-// order. That is a scale on the container and not a second size on the class —
-// one drawing, one set of proportions, the same object seen at two distances.
+// **It is drawn once and shown at one size, in two places.** The schematic pins it
+// at its authored 200 × 150 and the room lays that same 200 × 150 on the desk — not
+// a scaled copy, the same sheet of paper, which is the strongest form of the claim
+// this class exists to make.
+//
+// The room halved it for a while (`CounterScene.NOTE_SCALE`, now 1), because at
+// full size it read as the subject of a desk whose only other object was a 240-wide
+// docket. That desk has a 400-wide press standing in the middle of it now, so the
+// note is a slip of paper again — it never needed to be smaller, it needed to stop
+// competing with something that no longer exists. The constant is kept because the
+// arrival scale is a fraction of it.
 //
 // Local origin is the note's own centre, so the rotation turns it in place —
 // a corner origin would swing it round a point that is not on the paper.

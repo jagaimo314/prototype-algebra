@@ -1,6 +1,20 @@
 import { Container, Graphics } from 'pixi.js';
 import { theme } from '../../theme.js';
 
+// **DEPRECATED: nothing builds a DraftingTable any more.** `CaseInterior` replaced
+// it. The board used to be a drawing pinned to a drafting table; it is now the
+// plans inside the press's case, and a plank of oak inside a printer is a picture
+// of two unrelated things. `theme.table` and the three keys around it are marked
+// the same way in `theme.js`.
+//
+// Kept for the same reason `Monitor` and `Docket` are: the thing worth keeping is
+// the **trick**, not the drawing. Grain from a seeded LCG is how you get a surface
+// with life in it and no texture file, it is stable across reloads because the seed
+// is fixed rather than because anything is cached, and it costs one function. If
+// any surface on this board ever needs to stop being flat, it starts here.
+//
+// Everything below is as it was.
+//
 // The wooden surface the whole board sits on. The grain is a run of slightly
 // slanted translucent streaks over a flat base — cheap, and enough to read as
 // wood without needing a texture. The streaks come from a seeded generator so

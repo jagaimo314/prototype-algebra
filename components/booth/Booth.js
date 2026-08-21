@@ -9,7 +9,7 @@ import { theme } from '../../theme.js';
 // does not look like a drawing, because the docket lying on the desk has to be
 // visibly a different kind of object from the room holding it.
 //
-// Full-bleed, like DraftingTable, which is still the model for how a background
+// Full-bleed, like CaseInterior, which is still the model for how a background
 // covering the whole board is built.
 //
 // **The wall is a wall with a hole in it, not a frame laid over a picture.** It

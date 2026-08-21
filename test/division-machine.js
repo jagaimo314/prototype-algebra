@@ -101,7 +101,7 @@ document.getElementById('app').appendChild(app.canvas);
 const sheet = new Container();
 app.stage.addChild(sheet);
 
-// Bare paper rather than a `DraftingTable` and a `Sheet`: the furniture would say this is
+// Bare paper rather than a `CaseInterior` and a `Sheet`: the furniture would say this is
 // a board, and it is two drawings pinned up next to each other.
 const paper = new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.sheet);
 sheet.addChild(paper);

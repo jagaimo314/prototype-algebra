@@ -160,10 +160,12 @@ app.stage.eventMode = 'static';
 const board = new Container();
 app.stage.addChild(board);
 
-// A flat fill rather than a `DraftingTable`. Same call `test/inverse.js` makes:
-// this bench is about a mark on the paper, and the grain would only be one more
-// thing under it.
-board.addChild(new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.table));
+// A flat fill rather than a `CaseInterior`. Same call `test/inverse.js` makes:
+// this bench is about a mark on the paper, and the component would only add a rim
+// these benches have no use for. It used to say `DraftingTable` and mean the wood
+// grain; the ground is the press's own interior now, so what is skipped is the
+// edge rather than a texture.
+board.addChild(new Graphics().rect(0, 0, BOARD.width, BOARD.height).fill(theme.pressInterior));
 
 const paper = new Sheet({
   width: SHEET.width,

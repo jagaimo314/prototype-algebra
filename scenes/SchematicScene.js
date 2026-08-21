@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import { DraftingTable } from '../components/schematics/DraftingTable.js';
+import { CaseInterior } from '../components/schematics/CaseInterior.js';
 import { Sheet } from '../components/schematics/Sheet.js';
 import { ConveyorBelt } from '../components/schematics/ConveyorBelt.js';
 import { Dropzone } from '../components/schematics/Dropzone.js';
@@ -58,13 +58,25 @@ import {
 // one. What the player builds is the thing that runs.
 //
 // This is a **scene**, not a drawing: it composes components into a playable
-// view. Two pages mount it — game.html on its own, and booth.html as the drawing
-// a customer's docket opens — so nothing here may reach for a global to find the
+// view. Two pages mount it — game.html on its own, and booth.html as what is
+// inside the press's case — so nothing here may reach for a global to find the
 // stage or decide what the run was for. It is handed a request and it emits what
 // happened.
 //
+// **The chain can be read without being run**, and that is `evaluate()`. The lever
+// used to be the only thing that could turn a board into an answer; the booth's
+// press asks this instead, so throwing the lever is now *watching what the chain
+// does* rather than the toll for leaving. Same ordering rule, same arithmetic,
+// nothing moving — see `evaluate`, and `_buildReturn` for the control that stopped
+// being gated on it.
+//
 // Events:
-//   runcomplete      — the drive finished; payload is the final contents
+//   runcomplete      — the drive finished; payload is the final contents.
+//                      **Nothing in the game listens any more** — the booth reads
+//                      `evaluate()` at the moment the plunger is pressed. It is
+//                      still emitted because it is the only way anything outside
+//                      can know the *animation* has ended, which is a different
+//                      question from what the chain comes to.
 //   schematicclosed  — RETURN was pressed (only when `closable`)
 export class SchematicScene extends Container {
   // How long the consist takes to cross one cell, and how long it stands at a
@@ -280,7 +292,7 @@ export class SchematicScene extends Container {
     this._driving = false;
     this._consistClip = null;
 
-    this._buildTable();
+    this._buildInterior();
     this._buildRun();
 
     // The consist first, then the wall on top of it: the pipe's strokes are the
@@ -321,10 +333,86 @@ export class SchematicScene extends Container {
     return this._driving;
   }
 
+  // **Whether the chain may be evaluated at all.** Public because the booth's
+  // press is gated on it the way the lever is — see `_chainReady`, which is the
+  // rule itself. A caller outside the scene cannot reach a private, and a second
+  // copy of the rule in `booth.js` would be a rule that could disagree with the
+  // one the lever obeys.
+  get chainReady() {
+    return this._chainReady;
+  }
+
+  // ------------------------------------------------------------- the answer,
+  // worked out rather than run.
+  //
+  // **What the chain on the sheet comes to, with nothing moving.** The same
+  // ordering rule and the same arithmetic `runDrive` uses — `nextOperation`,
+  // `foldedNumber`, `applyOperator` — with every step that draws something taken
+  // out of the loop. It is the drive with the animation removed, and deliberately
+  // not a second implementation of the arithmetic: the two would drift, and the
+  // one that drifted would be this one, because the drive is the one the player
+  // watches.
+  //
+  // It exists because **the run stopped being the way to get an answer.** The
+  // press in the room is what produces a result now: the player builds the plans,
+  // shuts the case and presses the plunger, and this is what the plunger asks. The
+  // lever is still there and still runs the belt, but it is now *the way to watch
+  // what the chain does* rather than the only way to make it do it — which is the
+  // right relationship between a demonstration and a machine.
+  //
+  // **It starts from the opening load, not from `_contents`.** A drive that has
+  // already happened has left `_contents` holding the answer, and evaluating from
+  // there would apply the whole chain a second time. `_opening` is what `load` put
+  // on the belt, so this returns the same thing whether or not the lever was ever
+  // thrown — which is the property that makes the two paths one answer.
+  //
+  // Pure: it reads the board and writes nothing to it. The links it builds are its
+  // own, so nothing here spends a machine or moves a plate.
+  evaluate() {
+    const bracket = this.bracket;
+
+    const chain = this.stations
+      .filter((station) => station.machine)
+      .map((station) => ({
+        operator: station.machine.machineFunction.operator,
+        number: station.machine.machineFunction.number,
+        spent: false,
+        depth: bracketDepth(station.cell, bracket, CRATE_CELL),
+      }));
+
+    let contents = { ...this._opening };
+
+    // A fold spends its source and rewrites its target's number; a `consist` step
+    // spends the machine and moves the collection. Both are exactly what
+    // `runDrive` does either side of its own drawing, and `nextOperation` returns
+    // null once everything is spent — so the loop ends on its own, one step per
+    // machine.
+    let step;
+    while ((step = nextOperation(chain))) {
+      if (step.kind === 'fold') {
+        step.target.number = foldedNumber(step.target, step.source);
+        step.source.spent = true;
+      } else {
+        contents = applyOperator(contents, step.machine.operator, step.machine.number);
+        step.machine.spent = true;
+      }
+    }
+
+    return contents;
+  }
+
   // ------------------------------------------------------------------ setup
 
-  _buildTable() {
-    this.addChild(new DraftingTable({ width: BOARD.width, height: BOARD.height }));
+  _buildInterior() {
+    // **The interior is handed where the paper is**, because the frame it draws is
+    // a 15px bezel *around* the sheet and everything else on the board is measured
+    // off that. No component reads `layout.js` — the scene is what knows where the
+    // sheet goes, so the scene is what says.
+    this.addChild(new CaseInterior({
+      width: BOARD.width,
+      height: BOARD.height,
+      opening: { x: SHEET.x, y: SHEET.y, width: SHEET.width, height: SHEET.height },
+    }));
 
     this.sheet = new Sheet({
       width: SHEET.width,
@@ -869,14 +957,12 @@ export class SchematicScene extends Container {
     this.lever.position.set(LEVER.x, LEVER.y);
     this.sheet.addChild(this.lever);
 
-    this.lever.on('driverthrown', () => {
-      // Leaving is gated on driving, not on finishing — the moment the lever
-      // is thrown is the moment there is something to grade, so that is when
-      // RETURN wakes up rather than waiting out the whole run.
-      if (this.returnButton) this.returnButton.enabled = true;
-
-      this.runDrive();
-    });
+    // **The lever is a demonstration now, not the way out.** It used to be the only
+    // thing that could produce an answer, so leaving was gated on having thrown it;
+    // the answer is worked out by `evaluate` and printed by the press in the room,
+    // so throwing it is *watching what the chain does* rather than doing it. RETURN
+    // is open from the first frame — see `_buildReturn`.
+    this.lever.on('driverthrown', () => this.runDrive());
   }
 
   // **What an unknown is worth**, in the sheet's top-right, stated in carriers
@@ -958,13 +1044,15 @@ export class SchematicScene extends Container {
   // Added to the scene rather than the sheet, so it stays on the table and does
   // not travel with the paper the way the legend and the lever do.
   //
-  // **Starts disabled, and stays that way until the lever is thrown.** Leaving
-  // with nothing driven is leaving with `contents` still equal to `request.in`
-  // — a board no request but the identity is ever satisfied by (see
-  // `requiresFilledStations`) — so RETURN staying dim is the same kind of
-  // answer that flag gives the lever: there is nothing to hand over yet. See
-  // `_buildLever`'s `driverthrown` handler for where it wakes up, and `load`
-  // for where a fresh request puts it back to sleep.
+  // **It is open from the first frame, and it used to be gated on the drive.**
+  // While the lever was the only thing that could produce an answer, leaving
+  // without throwing it meant leaving with `contents` still equal to `request.in`,
+  // so RETURN staying dim was the honest statement that there was nothing to hand
+  // over yet. That is no longer true: the chain is worked out by `evaluate` the
+  // moment anything asks, so a board with a machine on it has an answer whether or
+  // not anybody watched it run — and a control that refused to let the player leave
+  // until they had watched an animation would be charging them for the
+  // demonstration.
   _buildReturn() {
     this.returnButton = new DebugButton({
       caret: true,
@@ -972,7 +1060,6 @@ export class SchematicScene extends Container {
       height: RETURN.height,
     });
     this.returnButton.position.set(RETURN.x, RETURN.y);
-    this.returnButton.enabled = false;
     this.addChild(this.returnButton);
 
     this.returnButton.on('pressed', () => this.emit('schematicclosed', this));
@@ -1057,6 +1144,13 @@ export class SchematicScene extends Container {
     this.consist.label = request.label ?? 'x';
     this.consist.displayMode = request.displayMode ?? VariableTile.DEFAULT_DISPLAY_MODE;
 
+    // **Kept beside `_contents`, and they are not the same thing.** `_contents` is
+    // what is standing on the deck *now* and the drive rewrites it at every step;
+    // `_opening` is what the request put there, and nothing touches it until the
+    // next `load`. `evaluate` needs the second, so that working the chain out gives
+    // the same answer whether or not the lever has already been thrown.
+    this._opening = { ...request.in };
+
     this._contents = { ...request.in };
     this.consist.setContents(this._contents);
 
@@ -1074,8 +1168,11 @@ export class SchematicScene extends Container {
     this._resetLedger();
     this.lever.reset();
 
-    // A fresh request is a fresh "nothing driven yet" — see `_buildReturn`.
-    if (this.returnButton) this.returnButton.enabled = false;
+    // RETURN is not gated on anything any more (see `_buildReturn`), but a retry
+    // still has to *re-enable* it: `runDrive` freezes the board and the button is
+    // the one control that has to survive that, so a request loaded on top of a
+    // spent run gets it back explicitly rather than by having never lost it.
+    if (this.returnButton) this.returnButton.enabled = true;
 
     // A chain the player was given rather than built. Nothing produces these
     // yet; the option exists so that when a docket arrives with a machine

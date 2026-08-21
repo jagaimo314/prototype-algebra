@@ -1,16 +1,19 @@
 import { MachineTile } from './components/machine/MachineTile.js';
 import { Monitor } from './components/booth/Monitor.js';
+import { Printer } from './components/booth/Printer.js';
 
 // Every position in the game is expressed against a fixed logical board of this
 // size. main.js scales the whole stage to fit the window rather than reflowing,
 // so these numbers never change at runtime.
 //
-// This file is otherwise plain data, and the two imports above are deliberate,
-// both for the same reason: a number here would be a copy of a number there,
-// kept in step by hand. The conveyor's cell pitch **is** a machine's width, and
-// where the monitor's casing sits inside its own image file is a fact only that
-// file knows. Neither module imports this one back, so the dependency runs one
-// way only.
+// This file is otherwise plain data, and the three imports above are deliberate,
+// all for the same reason: a number here would be a copy of a number there, kept
+// in step by hand. The conveyor's cell pitch **is** a machine's width; how wide
+// the press is, is the press's own business and this file only wants it in order
+// to *centre* it; and where the monitor's casing sits inside its own image file is
+// a fact only that file knows. None of the three imports this one back, so the
+// dependency runs one way only — which is the same rule that keeps components out
+// of `layout.js` in the first place.
 //
 // The `Monitor` import is now the odd one: nothing builds a monitor any more, and
 // `MONITOR` below is kept deprecated rather than deleted (see it, and `PIN`). It
@@ -71,7 +74,16 @@ export const DROPZONE_CELL = { col: 12, row: 5 };
 // class, which is set to match rather than left to drift, since a
 // `ParenthesisCard` half reads its stock off `MachineCard` and the two card
 // families have to stay the same paper.
-export const CARD = { y: 596, width: 158, height: 158, gap: 32 };
+// **`y` clears the vent panel, and that is what fixes it.** `CaseInterior` lays a
+// `FRAME`-wide bezel around the sheet and puts the perforated vent below it, so the
+// vent's top edge is `SHEET.y + SHEET.height + FRAME` — 598 at a 20px frame. The
+// tray used to start at 596, which was fine while the frame was 15 and put two
+// pixels of every card on the bezel the moment it widened. Ten clear of 598 is
+// where it sits now, and the cards end at 766 with 34 of board left under them.
+//
+// It is a number that follows the frame rather than one that can be set freely:
+// widen the bezel again and this has to come with it.
+export const CARD = { y: 608, width: 158, height: 158, gap: 32 };
 
 // Gap between the sheet's right edge and the output panel.
 export const PANEL_GAP = 40;
@@ -242,62 +254,105 @@ export const BOOTH = {
 // is exactly the bug the old 26px lip had.
 export const DESK = { y: 470, surfaceDepth: 290 };
 
-// ------------------------------------------------------- the pair on the desk
+// ------------------------------------------------------ the machine and the desk
 //
-// Two things lie on this desk now: the blank work order, and the note the
-// customer handed over saying what they want. They are placed as **one
-// composition** rather than each on its own — the note is tucked over the
-// docket's bottom-right corner, which is the same relationship the schematic
-// has (the note in the sheet's bottom-right, `REQUEST_NOTE` below), and that
-// repetition is what makes the two notes read as one object across the lift.
+// Three things occupy this desk: the press, the goods, and the note saying what
+// is wanted. They are placed as **one composition**, and the composition is a
+// sentence read left to right — the machine, then what goes into it, then the
+// order it is being filled against.
 //
-// **The note is drawn at half size in this room** (`CounterScene.NOTE_SCALE`), so
-// it is 100 × 75 here against the 200 × 150 the schematic pins in its corner. At
-// full size on a desk beside the docket it read as the subject of the room rather
-// than as a slip that came with the order.
+// **The press stands in the middle and the desk reads left to right through it.**
+// Goods in on the left, the machine, the print out on the right — which is a
+// sentence, and it is the same sentence the belt inside the case is: something
+// arrives, something acts on it, something comes out. The machine being *centred*
+// rather than set to one side is what lets both ends of that be true at once.
 //
-// **The composition is re-laid whenever the docket's box changes**, and it has changed
-// twice: square 128 → 160 × 100 when the sheet took the board's shape (see `Docket.ASPECT`,
-// and `booth.js` for why the lift requires it) → **240 × 150** now. The note does *not*
-// scale with it — it is a real note at half size, not part of the drawing — so the pair has
-// to be laid out again each time rather than multiplied through.
+// It is 400 × 172 (440–840 across, 528–700 down, contact shadow to 708), and it
+// grows *upward* when it opens: the lid is hinged at `PRINTER.y` and swings up
+// through its own length, so the open case reaches about 264 above that line and
+// lies over the window. That overlap is deliberate and momentary — the drawing is
+// lifted out of the case the instant it is open, and the room is not drawn again
+// until it closes.
 //
-// The note sits **right and down on the corner tip**, at the same 24 × 20 overlap it had at
-// the smaller size: an absolute tuck rather than a proportional one, because what it must
-// not cover is the run, and the run does not move toward the corner as the sheet grows. At
-// 240 wide it now clears the belt entirely — the band ends at 692 and the note starts at
-// 698 — where at 160 it lay over the band's tail.
+// **The note is full size in this room**, the same 200 × 150 the schematic pins in
+// its own corner — not a scaled copy but the same sheet of paper, which is what
+// there being one `RequestNote` class is for. It was halved while the desk's only
+// other object was a 240-wide docket and it read as the subject of the room; the
+// press standing in the middle is the subject now, and a slip of paper at the far
+// right competes with nothing.
 //
-// The pair is **316 × 205** and centred on the board's width: docket at 482–722 × 513–663,
-// note at 698–798 × 643–718. The docket's own centreline is **602 either way**, which is
-// why `DELIVERY_HINT` needed a new `y` and no new `x`: the sheet grew leftward and rightward
-// about the same line.
-//
-// The echo the overlap exists for is intact: the schematic pins its own note in the sheet's
-// bottom-right (`REQUEST_NOTE` below), and the two still read as one object across the lift.
-//
-// It stands 43 clear of the desk's back edge and 42 clear of its front.
+// **It is what sizes the desk.** Turned two degrees off true a 200 × 150 note
+// occupies about 205 × 157, so at `rest` it reaches 1044–1249 across and 584–741
+// down, with its shadow the lowest mark in the room at 745. `DESK.surfaceDepth`
+// puts the near edge at 760, which is fifteen clear — the tightest margin on this
+// desk, and the one to check first if either the note or the surface moves.
 
-// Where the docket lies when nobody is holding it. Top-left, because a Docket is
-// a Tile and a Tile hangs from its top-left corner.
-export const DOCKET = { x: 482, y: 513 };
+// The press. `x, y` is its **hinge line at the chassis's left** — a `Printer`
+// hangs its body below that point and its open lid above it, so one point places
+// both and this file never has to know how tall the machine gets when it opens.
+//
+// `x` centres the chassis on the board — **read off `Printer.WIDTH` rather than
+// typed**, so the centring is a fact and not a coincidence that a resize would
+// quietly break — and `y` stands it 58 clear of the desk's back edge so it reads as
+// standing *on* the surface rather than against the wall.
+export const PRINTER = { x: (BOARD.width - Printer.WIDTH) / 2, y: 528 };
+
+// Where the goods lie once the customer has slid them across: left of the machine,
+// top-left, because a `Parcel` is a `Tile` and a Tile hangs from its corner. It
+// spans 200–316, which is 124 clear of the chassis at 440 and — what actually
+// matters — **a hundred clear of `Printer.accepts`'s left edge at 366**, so a tray
+// merely nudged towards the machine is not swallowed by it.
+export const PARCEL = { x: 200, y: 556 };
+
+// Where the print lands: right of the machine, on the way to the customer. Coming
+// out of the right-hand notch it is already pointed at the person who asked for
+// it, and the drag the player then makes is up and to the left in one move.
+//
+// 900–1016, which is 60 clear of the chassis and well left of the note.
+export const PARCEL_OUT = { x: 900, y: 556 };
+
+// Where the customer holds the goods out before they are on the desk: at the
+// window's sill (436 + `sillDepth`), so they come into the room *through the
+// opening* rather than fading up on the surface. A centre point, not a corner —
+// the travel is aimed at the tray's middle.
+//
+// **Left of the customer's own centreline, and that is not arbitrary.** From here
+// the tray slides down and to the left to `PARCEL`, and the whole of that travel
+// stays left of x = 402 — clear of the chassis at 440. Handed over from directly
+// in front of the person at 700 it would have to cross the machine to reach the
+// left of the desk, and a tray sliding over the top of the press is a tray going
+// through it.
+export const PARCEL_HANDOVER = { x: 430, y: 452 };
 
 // The request note, in the room. Both points are the note's own **centre**,
 // since a `RequestNote` is drawn about its middle so its tilt turns it in place.
 //
-// `from` is where it is handed over: the customer's centreline (`CUSTOMER.x`) at
-// the window's sill (436 + `sillDepth`), so it comes into the room *through the
-// opening* rather than fading up on the desk. It is drawn after the desk and so
-// passes in front of the wall on its way down, which is what a thing being
+// `from` is where it is handed over — the customer's own centreline, at the same
+// moment the goods go the other way. **The two part at the sill**: paperwork to
+// the right, goods to the left, machine in the middle. It is drawn after the desk
+// and so passes in front of the wall on its way down, which is what a thing being
 // handed across a counter does.
 //
-// `rest` is where it lands, over the docket's bottom-right corner. It is not
-// draggable and not interactive — the request is a statement, not a part — so it
-// lying over that corner costs the docket no reach.
+// `rest` is the far right of the desk, past the print's own place and clear of it
+// by twenty-eight. It is not draggable and not interactive — the request is a
+// statement, not a part.
+//
+// **Both coordinates are pinned by something.** `y` is as low as a full-size note
+// can sit without its shadow reaching the desk's near edge; `x` is as far right as
+// it can sit without leaving the board, and it has to be that far right to clear
+// `PARCEL_OUT`. There is no slack in either direction — the far right of this desk
+// is now exactly a note wide.
 export const DESK_NOTE = {
   from: { x: 700, y: 448 },
-  rest: { x: 748, y: 680 },
+  rest: { x: 1146, y: 662 },
 };
+
+// **Deprecated: nothing builds a Docket any more.** The work order used to be a
+// drawing of the board lying on the desk, tapped to grow into it; `PRINTER` above
+// is what replaced it, and the drawing now lives inside the machine's case. Kept
+// for the same reason `MONITOR` and `PIN` are: `components/booth/Docket.js` is
+// still in the tree and anyone putting it back would want the position.
+export const DOCKET = { x: 482, y: 513 };
 
 // The customer, standing at the glass. `floorY` is below the window's lower
 // edge, so the frame crops them part-way down the chest the way a service window
@@ -305,17 +360,33 @@ export const DESK_NOTE = {
 // keeps the artwork's own lower edge out of sight.
 export const CUSTOMER = { x: 700, floorY: 470 };
 
-// The tutorial arrow, from just above the docket to the person it has to reach.
-// Both ends are **clear of what they refer to** rather than touching it: a tail
-// starting on the docket would read as attached to it, and a head landing on the
-// customer would be drawing on them. It starts 21px above the docket's top edge
-// (513) on its centreline (602) — both moved when the docket did, since the tail
-// is about the docket and not about a point on the desk — and stops just under
-// the window's sill, which is the only stretch of the run it can end in without
-// lying over either the opening or the desk.
+// **Two arrows now, because the loop has two drags in it.** The room teaches
+// neither by itself: a tray lying on a desk gives no sign that it belongs in the
+// slot, and a tray that has just come *out* of the slot gives no sign that it now
+// has somewhere to go. Both are the same `DeliveryHint` — it is an arrow that
+// drifts along its own vector, and it never cared what was at either end.
+//
+// Both ends of each are **clear of what they refer to** rather than touching it:
+// a tail starting on the parcel would read as attached to it, and a head landing
+// on the customer would be drawing on them.
+
+// Feed the machine. From the right of the goods' rest (200–316 × 556–636) across
+// the gap to the left-hand notch, whose mouth is at (506, 615). It runs level and
+// short, because the gesture is level and short — the goods are put down beside
+// the opening they belong in.
+export const LOAD_HINT = {
+  from: { x: 332, y: 600 },
+  to: { x: 458, y: 612 },
+};
+
+// Take it to them. Up and to the left, off the top of the print's own rest at
+// (958, 540) to the customer's right shoulder. **It clears the machine without
+// having to dodge it**: the run only reaches x < 840 once it is above y = 492, and
+// the chassis starts at 528 — so the arrow passes over the desk and then over the
+// wall, never over the press.
 export const DELIVERY_HINT = {
-  from: { x: 602, y: 492 },
-  to: { x: 692, y: 430 },
+  from: { x: 958, y: 540 },
+  to: { x: 800, y: 476 },
 };
 
 // **Deprecated: nothing builds a Monitor any more.** The request is a note the
