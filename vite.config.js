@@ -14,6 +14,11 @@ import { defineConfig } from 'vite';
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/unknown-works/' : '/',
   build: {
+    // oxc is Vite 8's own production default (it moved off esbuild, which now
+    // needs a separate install to use as a minifier at all — naming 'esbuild'
+    // here breaks the build on this version). Named explicitly so a future
+    // Vite upgrade changing that default can't silently ship unminified code.
+    minify: 'oxc',
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
