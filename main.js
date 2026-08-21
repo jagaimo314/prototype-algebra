@@ -30,7 +30,12 @@ import { REQUEST_SETS } from './requests.js';
 // set added there is a button in the popup for free. Tapping one navigates to
 // `booth.html?set=<key>`; tapping the scrim outside the panel backs out instead.
 
-const SPLASH_TEXTURE = '/assets/SplashScreen.png';
+// Not a plain absolute path: `Assets.load` reads this string at runtime, which
+// Vite's `base` rewriting never touches (it only rewrites paths it can see
+// statically — a <script src>, an import()). `import.meta.env.BASE_URL` is
+// the one thing Vite does set to match `base` at build time, and it always
+// ends in a slash, so this concatenates correctly under any base.
+const SPLASH_TEXTURE = `${import.meta.env.BASE_URL}assets/SplashScreen.png`;
 
 const START = {
   width: 200,

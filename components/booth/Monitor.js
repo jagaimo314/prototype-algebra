@@ -22,7 +22,9 @@ import { loadArtwork, withArtwork } from '../../utils/artwork.js';
 // rather than of this code. `SCREEN` is that measurement, held as fractions of
 // the texture so it survives the drawn width changing.
 export class Monitor extends Container {
-  static TEXTURE = '/assets/monitor.png';
+  // See main.js's SPLASH_TEXTURE comment: BASE_URL, not a bare absolute path —
+  // `Assets.load` reads this at runtime, past where Vite's `base` rewriting reaches.
+  static TEXTURE = `${import.meta.env.BASE_URL}assets/monitor.png`;
 
   // How wide it is drawn. The height follows from the source's aspect — the box
   // is never stated on both axes, so the casing cannot be stretched.

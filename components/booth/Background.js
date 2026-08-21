@@ -22,7 +22,9 @@ import { loadArtwork, withArtwork } from '../../utils/artwork.js';
 // window crops from the bottom: the ceiling line and what hangs near it are
 // fixed, and everything the sill takes is taken from the floor.
 export class Background extends Container {
-  static TEXTURE = '/assets/office_background.png';
+  // See main.js's SPLASH_TEXTURE comment: BASE_URL, not a bare absolute path —
+  // `Assets.load` reads this at runtime, past where Vite's `base` rewriting reaches.
+  static TEXTURE = `${import.meta.env.BASE_URL}assets/office_background.png`;
 
   static preload() {
     return loadArtwork(Background.TEXTURE);

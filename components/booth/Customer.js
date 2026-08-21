@@ -32,7 +32,9 @@ export class Customer extends Container {
   static HEIGHT = 360;
   static HALF_WIDTH = 180;
 
-  static TEXTURE = '/assets/business_guy.png';
+  // See main.js's SPLASH_TEXTURE comment: BASE_URL, not a bare absolute path —
+  // `Assets.load` reads this at runtime, past where Vite's `base` rewriting reaches.
+  static TEXTURE = `${import.meta.env.BASE_URL}assets/business_guy.png`;
 
   // How far past the silhouette a docket may be released and still count as
   // handed over. The same idea as Dropzone.FORGIVENESS: the target the hand aims
