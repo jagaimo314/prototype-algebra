@@ -1,8 +1,8 @@
 import { Container, Graphics } from 'pixi.js';
-import { Crate } from '../units/Crate.js';
-import { UnitTile } from '../units/UnitTile.js';
-import { VariableTile } from '../units/VariableTile.js';
-import { theme } from '../../theme.js';
+import { Crate } from './units/Crate.js';
+import { UnitTile } from './units/UnitTile.js';
+import { VariableTile } from './units/VariableTile.js';
+import { theme } from '../theme.js';
 
 // What the customer wants, said without words: what they hand you, an arrow, and
 // what they want back.
@@ -17,10 +17,16 @@ import { theme } from '../../theme.js';
 // Local origin is the **centre of the content**, so it takes a point and centres
 // on it.
 //
-// `bubble: false` draws the row on its own, with no rounded body and no tail.
-// That is the work-order copy pinned in the sheet's top margin — the same
-// sentence, in the place a drawing keeps its key, so the player can read the
-// target without putting the drawing down.
+// `bubble: false` draws the row on its own, with no rounded body and no tail —
+// what `Monitor` shows on its screen, and what `RequestNote` draws on its own
+// square of paper in the schematic's corner.
+//
+// **This lives at the top of `components/` rather than under `booth/`**, where it
+// was built first. It draws a request out of `../units/` carriers and reads
+// nothing about the room — no `Desk`, no `Customer`, nothing booth-specific — so
+// once the schematic wanted to say the same thing in its own corner, the honest
+// fix was moving the one drawing rather than keeping two. `CounterScene` and
+// `RequestNote` both import it from here.
 export class RequestBubble extends Container {
   static PADDING = 24;
   static GAP = 18;

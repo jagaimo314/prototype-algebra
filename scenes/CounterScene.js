@@ -6,7 +6,7 @@ import { Customer } from '../components/booth/Customer.js';
 import { DeliveryHint } from '../components/booth/DeliveryHint.js';
 import { Docket } from '../components/booth/Docket.js';
 import { Monitor } from '../components/booth/Monitor.js';
-import { RequestBubble } from '../components/booth/RequestBubble.js';
+import { RequestBubble } from '../components/RequestBubble.js';
 import { tween } from '../utils/animate.js';
 import { theme } from '../theme.js';
 import { BOARD, BOOTH, DESK, DOCKET, CUSTOMER, MONITOR, DELIVERY_HINT } from '../layout.js';

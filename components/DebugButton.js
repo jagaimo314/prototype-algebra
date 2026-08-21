@@ -30,6 +30,10 @@ export class DebugButton extends Container {
 
   static HOVER_ALPHA = 0.14;
 
+  // What "disabled" looks like — the same wash `DriveLever` dims its own button
+  // with, since the two controls share this class and should share the state.
+  static DISABLED_ALPHA = 0.35;
+
   // **The caret, `label`'s wordless alternative.** A single `^` stroke, stretched
   // to span most of the button rather than sitting small in the middle of it —
   // the button is still a shape that reads as tooling by where it stands and
@@ -59,12 +63,29 @@ export class DebugButton extends Container {
 
     this.addChild(caret ? this._buildCaret(width, height) : this._buildLabel(label, width, height));
 
+    this._enabled = true;
     this.eventMode = 'static';
     this.cursor = 'pointer';
 
     this.on('pointerover', () => { this._hover.alpha = DebugButton.HOVER_ALPHA; });
     this.on('pointerout', () => { this._hover.alpha = 0; });
     this.on('pointertap', () => this.emit('pressed', this));
+  }
+
+  // Off by default — a button is a target the moment it exists, on this board.
+  // Disabling it stops the pointer reaching it (`eventMode: 'none'`, so hover
+  // and tap both fall through rather than firing into a dead handler) and dims
+  // it to the same wash `DriveLever` uses for "not yet" — see the rough edges
+  // there on why dimming is currently doing two jobs (spent, and unavailable).
+  get enabled() {
+    return this._enabled;
+  }
+
+  set enabled(value) {
+    this._enabled = value;
+    this.eventMode = value ? 'static' : 'none';
+    this.cursor = value ? 'pointer' : 'default';
+    this.alpha = value ? 1 : DebugButton.DISABLED_ALPHA;
   }
 
   _buildLabel(label, width, height) {

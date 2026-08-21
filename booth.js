@@ -6,7 +6,7 @@ import { Customer } from './components/booth/Customer.js';
 import { Docket } from './components/booth/Docket.js';
 import { Monitor } from './components/booth/Monitor.js';
 import { isSatisfied } from './utils/request.js';
-import { REQUESTS } from './requests.js';
+import { loadRequests } from './requests.js';
 import { tween } from './utils/animate.js';
 import { setTextResolution, watchDevicePixelRatio } from './utils/resolution.js';
 import { BOARD } from './layout.js';
@@ -69,6 +69,12 @@ const focusLayer = new Container();
 focusLayer.pivot.set(BOARD.width / 2, BOARD.height / 2);
 focusLayer.visible = false;
 app.stage.addChild(focusLayer);
+
+// Which lesson to open on. `main.js` sends a player here with `?set=` naming
+// one of `REQUEST_SETS`; opening the page directly (no query at all) is what
+// `loadRequests` treats as `demo`, which is what this page has always opened
+// on.
+const REQUESTS = await loadRequests(new URLSearchParams(window.location.search).get('set'));
 
 let request = REQUESTS[0];
 let index = 0;

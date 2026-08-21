@@ -176,6 +176,18 @@ export const RETURN = {
   height: RETURN_HEIGHT,
 };
 
+// The request note, bottom-right of the board — table, not paper, the same
+// register RETURN stands in. Below the sheet's drawing area (which ends at
+// `SHEET.y + SHEET.height` = 578) and clear of the machine tray, which is
+// centred on the sheet and reaches at most x = 1000 at four cards wide (see
+// `CARD`) — so the note stands right of it with room to spare whatever the
+// tray holds. Only a **position** is given: the note's own size is its
+// class's to say (`RequestNote.WIDTH`/`HEIGHT`), the way `Docket.SIZE` is,
+// because nothing else on the board sizes it. `x`/`y` are the note's own
+// centre, since a rotated note wants to turn about its middle rather than a
+// corner.
+export const REQUEST_NOTE = { x: 1160, y: 705 };
+
 // **Deprecated: nothing builds a SheetPin any more.** The pin used to be the way
 // out of the schematic, in the sheet's own top-right corner inside the ruled
 // border — see RETURN above for what replaced it, and the top margin, which the

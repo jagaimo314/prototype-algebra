@@ -1,0 +1,61 @@
+[
+  {
+    "label": "x",
+    "displayMode": "visual",
+    "worth": 5,
+    "stations": 1,
+    "resolve": false,
+    "machinations": true,
+    "showTutorial": true,
+    "in": { "crates": 1, "units": 0 },
+    "out": { "crates": 1, "units": 3 },
+    "tray": [
+      { "operator": "+", "number": 3 },
+      { "operator": "×", "number": 3 }
+    ]
+  },
+  {
+    "label": "x",
+    "displayMode": "visual",
+    "worth": 5,
+    "stations": 1,
+    "resolve": false,
+    "machinations": true,
+    "in": { "crates": 1, "units": 0 },
+    "out": { "crates": 3, "units": 0 },
+    "tray": [
+      { "operator": "+", "number": 3 },
+      { "operator": "×", "number": 3 }
+    ]
+  },
+  {
+    "label": "x",
+    "displayMode": "visual",
+    "worth": 4,
+    "stations": 2,
+    "resolve": false,
+    "machinations": true,
+    "in": { "crates": 1, "units": 0 },
+    "out": { "crates": 2, "units": -2 },
+    "tray": [
+      { "operator": "×", "number": 2 },
+      { "operator": "+", "number": 2 },
+      { "operator": "−", "number": 2 }
+    ]
+  },
+  {
+    "label": "x",
+    "displayMode": "visual",
+    "worth": 3,
+    "stations": 2,
+    "resolve": false,
+    "machinations": true,
+    "in": { "crates": 1, "units": 0 },
+    "out": { "crates": 2, "units": 4 },
+    "tray": [
+      { "operator": "+", "number": 2 },
+      { "operator": "×", "number": 2 },
+      { "parenthesis": true }
+    ]
+  }
+]

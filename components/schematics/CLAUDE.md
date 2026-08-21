@@ -20,6 +20,7 @@ moved out of that one so it stays a map rather than a manual.
 | `Ledger` | the ruled record block |
 | `Wall`, `Tally` | the equals sign, and the scale behind it |
 | `Legend`, `VariableLegend` | what a carrier is worth, and what the unknown is worth |
+| `RequestNote` | a reminder of what was asked, pinned to the table's own corner |
 
 **Not in here, and the line is: a schematic element is drawn *on* the sheet; a
 carrier is drawn *standing on* one.**
@@ -51,6 +52,9 @@ carrier is drawn *standing on* one.**
 
 **Every import in here reaches out with `../` for a sibling component and `../../`
 for `theme.js` or a util.** Only `Sheet → Grid` and `Tally → Wall` stay local.
+`RequestNote → RequestBubble` is a second exception, and a different kind: `../`
+reaching not to a sibling but *up*, to a file at the top of `components/` — because
+`RequestBubble` is shared with `components/booth/` and belongs to neither folder.
 
 ### The table and the paper
 
@@ -99,6 +103,7 @@ There is exactly one legal position on the sheet:
   - What the lever had and this does not: **the board carries no words** and a lever's shape said what it did; **a thrown lever stays visibly thrown**, which a button cannot (`thrown` dims this one, which is the weakest possible stand-in and the part most worth getting back); and **the reverse position came free**, the same part moved the other way.
   - **`enabled` and `cursor` are accessors that forward to the button.** The interactive object is the `DebugButton` *inside* the container, so `_syncLever` setting them on the lever itself would change nothing — a disabled drive would still light on hover and still fire. Local origin is still the base at the centreline, so `LEVER` in `layout.js` needed no edit.
   - **`enabled` is how a request says the chain isn't finished.** With `requiresFilledStations` set, `SchematicScene._syncLever` keeps the handle disabled until every offered cell holds a machine — so the board states "there is nothing to drive yet" as a mechanism rather than as a message. Grading cannot be what catches this instead: `utils/request.js` deliberately never looks at what was placed. See the rough edges for what `enabled` does *not* yet do, which is look any different.
+  - **RETURN listens for the same event.** `driverthrown` is also what wakes the RETURN control up — it is built `enabled = false` and stays that way until the lever is thrown, so leaving with an unrun chain (`contents` still equal to `request.in`) is not on offer. `DebugButton.enabled` is the accessor it is built on, the same three effects (`eventMode`, cursor, a shared alpha wash) `DriveLever` was already managing by hand on its own wrapped button.
 
 ### The record, the wall and the scale
 
@@ -129,6 +134,14 @@ There is exactly one legal position on the sheet:
 
 - **`VariableLegend`** (`VariableLegend.js`) — what an unknown is *worth*, stated in carriers rather than in a sentence about carriers: a variable, an `=`, and the collection it stands for, packed flush the way a `Consist` packs a row. **Not the `Legend` component** — that is the sheet's key (a swatch worth one, true of every carrier on the paper); this is a claim about a particular value, and it is **spent**. `pulse()` rings it (scale only, struck on at full strength, fading only as it leaves); `compact()` files the units left into the crate that has been standing for them and then retires the `=`, since a sign with nothing on its right is no longer relating anything. `hasCompacted` is the difference made checkable, `compact()` is idempotent, and `{ compacted: true }` builds one that already spoke. **`expand()` is `compact()` run backwards** — an unknown whose worth was worked out rather than stated: the units return to the places the row drew them and the `=` comes back once there is something on its right again. They leave **furthest-first**, which `compact` never had to care about — arriving, a unit stops on the key and everything behind it still has clear paper; leaving, they are all standing on one square, so the box with the longest way to go has to move before anything can stand in its path. That is `convertVariable`'s extract rule, for the same reason. Pair it with `dropWall` and the crate is *opened* rather than the row merely reappearing beside it. **`setUnits(count)`** restates the claim for a legend whose value is discovered rather than authored; it never moves the key (the row grows to its right), and on a compacted legend it is invisible, because the units are standing on the key with the key drawn over them. See `test/inverse.js`, where the run computes the number and the legend is what it gets written into.
   - The key is added to the container **last**. That is the entire hiding mechanism: the units are exactly a crate's size and land exactly on it, so nothing fades or shrinks — five boxes go in and the drawing shows one.
+
+### What was asked
+
+- **`RequestNote`** (`RequestNote.js`) — a reminder of what the customer wants, pinned to the table in the sheet's bottom-right corner (`layout.js`'s `REQUEST_NOTE`, below the drawing area and clear of the machine tray at every tray width the request lists use). It is **furniture, not apparatus**: nothing on the sheet reads it and nothing it draws touches the run, the same "tooling, not part of the drawing" register `RETURN` and the tray stand in — only stated as a note stuck to the desk rather than a rectangle with a word on it. A slight rotation (`ROTATION`, about two degrees) is the whole of that: enough to read as *placed by hand*, not enough to fight the row it holds.
+  - **It draws by composing `RequestBubble`, built `bubble: false`** — the bare row, no rounded body and no tail, the same face `Monitor` puts on its screen. The paper square `RequestNote` draws behind it is the body the bare row would otherwise be missing.
+  - **It shrinks to fit and never grows**, the same rule `Monitor.fit()` follows and for the same reason: a two-box request blown up to fill the note would be a different drawing of the same thing. `setRequest` measures the built row's own bounds and scales down only as far as the paper's padding demands.
+  - **Built once in the constructor and kept in step by `load`**, the way the lever and the legend are — not rebuilt from scratch per request. `load` hides it outright for a request with no `out`: the note is a reminder of what was *asked*, and `game.html`'s own default request asks nothing (see the root `CLAUDE.md`'s "Nobody is asking for anything" line), so there is nothing for it to say.
+  - **It inherits `RequestBubble`'s negative-unit gap.** `_layGroup`'s loop never runs for a negative `units` count, so a request whose `out` carries one — `AlgebraicExpressions.json`'s third entry, `{ crates: 2, units: -2 }` — draws the crates and silently drops the units rather than showing anything negative. Already true of the booth's own monitor, which draws the same request the same way; the note is a second place the gap shows rather than a new one.
 
 ## Known rough edges
 

@@ -1,0 +1,51 @@
+[
+  {
+    "stations": 1,
+    "resolve": false,
+    "machinations": true,
+    "showTutorial": true,
+    "in": { "crates": 0, "units": 1 },
+    "out": { "crates": 0, "units": 3 },
+    "tray": [
+      { "operator": "+", "number": 2 },
+      { "operator": "−", "number": 2 }
+    ]
+  },
+  {
+    "stations": 1,
+    "resolve": false,
+    "machinations": true,
+    "in": { "crates": 0, "units": 1 },
+    "out": { "crates": 0, "units": 3 },
+    "tray": [
+      { "operator": "×", "number": 3 },
+      { "operator": "+", "number": 3 }
+    ]
+  },
+  {
+    "stations": 2,
+    "resolve": false,
+    "machinations": true,
+    "requiresFilledStations": true,
+    "in": { "crates": 0, "units": 1 },
+    "out": { "crates": 0, "units": 1 },
+    "tray": [
+      { "operator": "×", "number": 3 },
+      { "operator": "−", "number": 2 },
+      { "operator": "+", "number": 1 }
+    ]
+  },
+  {
+    "stations": 2,
+    "resolve": false,
+    "machinations": true,
+    "requiresFilledStations": true,
+    "in": { "crates": 0, "units": 1 },
+    "out": { "crates": 0, "units": 4 },
+    "tray": [
+      { "operator": "×", "number": 2 },
+      { "operator": "×", "number": 2 },
+      { "operator": "÷", "number": 2 }
+    ]
+  }
+]

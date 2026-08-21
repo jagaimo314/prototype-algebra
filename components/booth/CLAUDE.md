@@ -73,7 +73,6 @@ Two consequences of that, and one obsolete rule worth knowing about:
 | `Desk` | the surface the docket lies on, and the front face under it |
 | `Docket` | the docket — a miniature of the schematic sheet |
 | `Monitor` | the terminal on the desk — an image, and the screen the request is on |
-| `RequestBubble` | what is being asked for, in glyphs. No longer a bubble |
 
 - **`CounterScene`** (`../../scenes/CounterScene.js`) — composition, not drawing.
   It owns the docket's whole life (destroyed and remade for every attempt) and the
@@ -82,12 +81,12 @@ Two consequences of that, and one obsolete rule worth knowing about:
   request list — is the root file's.
 - **`Tile`** (`../Tile.js`) — `Docket` extends it. The drag base sits outside every
   folder because three of them extend it.
-- **The carriers** (`../units/`) — `RequestBubble` builds its row from real
-  `UnitTile`s and `Crate`s rather than from marks invented for it, which is what
-  asserts the collection model before the player has built anything.
+- **`RequestBubble`** (`../RequestBubble.js`) — what is being asked for, in glyphs.
+  It used to live in this folder and no longer does: see below.
 
-**Imports reach out with `../` for a sibling component, `../units/` for a carrier,
-and `../../` for `theme.js` or a util.**
+**Imports reach out with `../` for a sibling component, and `../../` for `theme.js`
+or a util.** Nothing left in here reaches into `../units/` for a carrier —
+`RequestBubble` was the one thing that did, and it has moved.
 
 ### The drawings
 
@@ -101,7 +100,8 @@ and `../../` for `theme.js` or a util.**
   - **`fit()` is the one thing on this board that resizes to its content**, and it is not a reflow — nothing moves, the display only shrinks. A screen is a hard edge in a way nothing else in this room is: a request wider than the glass is *cut off* by the bezel rather than merely crowded, and how wide a request is depends on how many boxes it names. It only ever shrinks, because a two-box request blown up to fill a monitor would be a different drawing of the same thing. Callers say when — `CounterScene` does, after every `setRequest`, and **after** setting `visible`, since bounds skip a hidden subtree.
 - **`RequestBubble`** — the request in glyphs, built from `UnitTile` and `Crate` rather than from marks invented for it. A request stated in the parts the run is made of asserts the collection model before the player builds anything, and it needs no key of its own — though nothing on the board says what a carrier is worth either, now that no page draws a `Legend`.
   - **It is not a bubble any more and the name is now the stale part.** It used to float over the opening with a tail pointing back at the customer — them saying what they wanted. It is a typed-up order on a terminal instead: the room takes the order, and what you read is the record of it rather than the person. `CounterScene` builds it with **`bubble: false`** and hands it to the `Monitor`, so the rounded body and the tail are dead code on the live path. A screen is already the thing containing the row; a speech bubble drawn inside one would be saying the monitor was talking.
-  - `bubble: true` and `_drawBubble` are kept and unused. So is the claim that `bubble: false` is "the work-order copy in the sheet's top margin" — nothing has drawn that for a while, and the bare row's one caller is now the monitor.
+  - `bubble: true` and `_drawBubble` are kept and unused — by either of its callers now, see below.
+  - **It lives at the top of `components/` and not here any more.** It reached into `../units/` for its carriers and knew nothing else about the room — no `Desk`, no `Customer` — so it was never really booth-specific; it was only built here first. Once `components/schematics/RequestNote.js` wanted to draw the same row a second time, in the schematic's own corner, the fix was moving the one drawing rather than growing two that could drift apart. `CounterScene` imports it from `../RequestBubble.js` now; nothing else here changed.
 - **`Desk`** — a surface running away from the wall, and a front face falling off the bottom of the board. **The surface is nearly all of it, and it did not used to be.** It was a 26px lit lip with 304px of front face under it, which put the docket — at 571–699 on a board where the desk starts at 470 — seventy-five pixels *below* the edge line and lying on the part that is supposed to be vertical. It read as a wall because it mostly was one. The proportions are swapped: `DESK.surfaceDepth` is 290, so the surface runs 470–760 and the front face is the last 40px, and **`surfaceDepth` has to keep clearing whatever lies on the desk** — the docket is the binding constraint at 61px of margin.
   - **Depth is stated with an edge, not with shading.** A gradient down the surface and a soft contact band at the wall were both tried and both pulled: in a room with no other modelling anywhere they read as a lighting effect laid over the drawing rather than as a surface. **The desk stays flat with the rest of the room.** What does the job is the **back edge** — a hard, opaque, 3px line in `roomDeep` where the wall meets the surface, stroked on the origin so half of it falls on the wall's side, because a joint belongs to both planes. It is the only mark saying those two near-valued planes are two planes at all, so it is the one edge in here that has to be *seen* rather than felt. The near edge, where the surface turns down into the front face, stays quiet at 1.5px and 0.45 alpha — it separates two values that are already far apart.
 - **`Docket`** — a `Tile` at 128px (authored against a 64-unit box) drawn as a **miniature of the schematic sheet**, and the only line-art object in a blocked-colour room. Tapping it lifts the drawing; dragging it to the customer delivers.

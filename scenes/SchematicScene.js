@@ -16,6 +16,7 @@ import { Consist } from '../components/schematics/Consist.js';
 import { DriveLever } from '../components/schematics/DriveLever.js';
 import { Ledger } from '../components/schematics/Ledger.js';
 import { Tally } from '../components/schematics/Tally.js';
+import { RequestNote } from '../components/schematics/RequestNote.js';
 import { CoordinatePlane } from '../components/graphing/CoordinatePlane.js';
 import { PlotPoint } from '../components/graphing/PlotPoint.js';
 import { DebugButton } from '../components/DebugButton.js';
@@ -43,6 +44,7 @@ import {
   LEGEND,
   LEVER,
   RETURN,
+  REQUEST_NOTE,
   CARD,
 } from '../layout.js';
 
@@ -290,6 +292,7 @@ export class SchematicScene extends Container {
     if (ledger) this._buildLedger();
     this._buildLever();
     if (closable) this._buildReturn();
+    this._buildRequestNote();
 
     // No legend here: `load` builds it, because what an unknown is worth belongs
     // to the request. It is added to the sheet last either way, which is the
@@ -862,7 +865,14 @@ export class SchematicScene extends Container {
     this.lever.position.set(LEVER.x, LEVER.y);
     this.sheet.addChild(this.lever);
 
-    this.lever.on('driverthrown', () => this.runDrive());
+    this.lever.on('driverthrown', () => {
+      // Leaving is gated on driving, not on finishing — the moment the lever
+      // is thrown is the moment there is something to grade, so that is when
+      // RETURN wakes up rather than waiting out the whole run.
+      if (this.returnButton) this.returnButton.enabled = true;
+
+      this.runDrive();
+    });
   }
 
   // **What an unknown is worth**, in the sheet's top-right, stated in carriers
@@ -943,6 +953,14 @@ export class SchematicScene extends Container {
   //
   // Added to the scene rather than the sheet, so it stays on the table and does
   // not travel with the paper the way the legend and the lever do.
+  //
+  // **Starts disabled, and stays that way until the lever is thrown.** Leaving
+  // with nothing driven is leaving with `contents` still equal to `request.in`
+  // — a board no request but the identity is ever satisfied by (see
+  // `requiresFilledStations`) — so RETURN staying dim is the same kind of
+  // answer that flag gives the lever: there is nothing to hand over yet. See
+  // `_buildLever`'s `driverthrown` handler for where it wakes up, and `load`
+  // for where a fresh request puts it back to sleep.
   _buildReturn() {
     this.returnButton = new DebugButton({
       caret: true,
@@ -950,9 +968,25 @@ export class SchematicScene extends Container {
       height: RETURN.height,
     });
     this.returnButton.position.set(RETURN.x, RETURN.y);
+    this.returnButton.enabled = false;
     this.addChild(this.returnButton);
 
     this.returnButton.on('pressed', () => this.emit('schematicclosed', this));
+  }
+
+  // A reminder of what the customer asked for, stuck to the table in the
+  // sheet's own corner. Built once and always present, the way the lever and
+  // the legend are; `load` is what keeps it in step with whichever request is
+  // current, and hides it outright for a request with no `out` — `game.html`'s
+  // own default request is exactly that, a board nobody is asking anything of.
+  //
+  // Added to the scene rather than the sheet for the same reason RETURN is:
+  // it is table furniture, not part of the drawing, and it should not travel
+  // if the sheet ever does.
+  _buildRequestNote() {
+    this.requestNote = new RequestNote(this._stage);
+    this.requestNote.position.set(REQUEST_NOTE.x, REQUEST_NOTE.y);
+    this.addChild(this.requestNote);
   }
 
   // ------------------------------------------------------------------- state
@@ -964,6 +998,14 @@ export class SchematicScene extends Container {
   // on a chain that failed.
   load(request, { machines = [] } = {}) {
     this._request = request;
+
+    // Hidden outright for a request with no `out` — the note is a reminder of
+    // what was asked, and a board asking nothing (`game.html`'s own default
+    // request) has nothing for it to say.
+    if (this.requestNote) {
+      this.requestNote.visible = Boolean(request.out);
+      if (request.out) this.requestNote.setRequest(request);
+    }
 
     this._driving = false;
 
@@ -1027,6 +1069,9 @@ export class SchematicScene extends Container {
 
     this._resetLedger();
     this.lever.reset();
+
+    // A fresh request is a fresh "nothing driven yet" — see `_buildReturn`.
+    if (this.returnButton) this.returnButton.enabled = false;
 
     // A chain the player was given rather than built. Nothing produces these
     // yet; the option exists so that when a docket arrives with a machine
