@@ -15,7 +15,9 @@ import { Crate } from '../components/units/Crate.js';
 import { Consist } from '../components/schematics/Consist.js';
 import { DriveLever } from '../components/schematics/DriveLever.js';
 import { Ledger } from '../components/schematics/Ledger.js';
+import { PartBox } from '../components/units/PartBox.js';
 import { Tally } from '../components/schematics/Tally.js';
+import { snap } from '../utils/rational.js';
 import { RequestNote } from '../components/RequestNote.js';
 import { CoordinatePlane } from '../components/graphing/CoordinatePlane.js';
 import { PlotPoint } from '../components/graphing/PlotPoint.js';
@@ -365,7 +367,7 @@ export class SchematicScene extends Container {
     // **Four layers, and their order is the whole of "cargo travels *through* a
     // machine rather than over it".**
     //
-    //   beltLayer     the run itself — chain, flights, barrels.
+    //   beltLayer     the run itself — chain, idlers, barrels.
     //   stationLayer  the dashed outline of an empty cell. **Under** the cargo: an
     //                 open station is a gap in the run, and a box passing through a
     //                 gap is not behind anything. Dashes drawn over it would read
@@ -691,11 +693,13 @@ export class SchematicScene extends Container {
   // what says the height is where the box went. Started together rather than in
   // turn, the same way a machine's turn starts its three moves together.
   //
-  // A negative box lowers the mark, by the same rule the scale cancels on:
-  // `Tally.signOf` is the one place that knows what a box crossing is worth, and
-  // it is a static so that both readouts can ask it.
+  // A negative box lowers the mark, and a **part-box moves it part of the way**, by the
+  // same rule the scale weighs on: `Tally.valueOf` is the one place that knows what a box
+  // crossing is worth, and it is a static so that both readouts can ask it. It was
+  // `signOf` — which is the right question for *which way* and the wrong one for *how
+  // much*, and the two stopped being the same number when a box could be worth part of one.
   async _raiseMark(box) {
-    this._marked += Tally.signOf(box);
+    this._marked = snap(this._marked + Tally.valueOf(box));
 
     // **The paper is the cap**, the way the scale's rating is — a count past the
     // top rule parks the mark on it rather than climbing off the drawing.
@@ -2055,7 +2059,7 @@ export class SchematicScene extends Container {
     // is worth across in its place — and both end by bringing the row on one
     // box, which stands the next member in exactly the same spot.
     while (this.consist.members.length) {
-      if (this.consist.leading instanceof Crate) await this._openAtWall();
+      if (opensAtWall(this.consist.leading)) await this._openAtWall();
       else await this._crossFromRow(boreX);
 
       if (this.consist.members.length) await this._feedOn();
@@ -2130,8 +2134,14 @@ export class SchematicScene extends Container {
     // half.
     await spendLegend(this.variableLegend);
 
+    // **A part of a crate is worth a part of what a whole one is.** Half a crate against a
+    // legend claiming four is worth two; half against a legend claiming three is worth one
+    // and a half, and `openCarrier` lays out a whole unit and a half one. A whole crate
+    // asks for the legend's count unchanged, which is what this always did.
+    const share = crate instanceof PartBox ? crate.fraction : 1;
+
     const { units } = await openCarrier(crate, {
-      count: this.variableLegend.unitCount,
+      count: snap(this.variableLegend.unitCount * share),
       stage: this._stage,
     });
 
@@ -2672,7 +2682,34 @@ function expressionOf({ crates, units }, label = 'x') {
 // draws from the same signed number. That is what lets the player place the two
 // machines of `x + 2 − 2` in either order: `−2` first gives −2 and then 0, `+2`
 // first gives 2 and then 0, and neither needs a case of its own here.
-function applyOperator({ crates, units }, operator, number) {
+// **Every result is snapped to its own fraction on the way out**, and that is not
+// tidying. `isSatisfied` compares with `===`, and float division leaves chains that are
+// arithmetically correct a hair off: `x ÷49 ×49` comes back `0.9999999999999999` and
+// `x ÷3 +1 −1 ×3` comes back `0.9999999999999998`. Both would grade as **wrong**.
+//
+// It is also what recovers the **denominator** a float has thrown away. `0.75` is three
+// quarters or six eighths, and `PartBox` has to know which — `parts` is how many cut marks
+// it draws. So a box halved and halved again is a quarter wearing four marks rather than a
+// box wearing two sets of halving marks, and that question answers itself once the value
+// carries its own fraction. See `utils/rational.js`.
+// **What has to open at the wall rather than cross it.** A crate cannot be weighed — what
+// an unknown comes to is a claim the sheet makes, not something the box carries — so it
+// opens into what the legend says and sends *that* across instead.
+//
+// **A part-crate is not an `instanceof Crate`.** `PartBox` is a `Container` that draws a
+// crate rather than a subclass of one, so the test the discharge used to make sent half a
+// crate across the bore as though it were a unit. Asked by kind here, in one place, because
+// it is the same question in both.
+function opensAtWall(member) {
+  return member instanceof Crate || member?.kind === PartBox.KIND.CRATE;
+}
+
+function applyOperator(contents, operator, number) {
+  const { crates, units } = snapContents(contents, operator, number);
+  return { crates: snap(crates), units: snap(units) };
+}
+
+function snapContents({ crates, units }, operator, number) {
   switch (operator) {
     case '+':
       return { crates, units: units + number };
@@ -2680,12 +2717,10 @@ function applyOperator({ crates, units }, operator, number) {
       return { crates, units: units - number };
     case '×':
       return { crates: crates * number, units: units * number };
-    // **Only exact division is drawable.** The quotient goes straight into the same
-    // integer counts everything else uses, so a `÷` that does not divide evenly leaves a
-    // fraction in `units` and `Consist` rounds it up when it lays the row out. The
-    // arithmetic below is still right — grading reads these numbers, not the drawing — but
-    // the row is a lie until a part-box can stand on the deck. See the rough edges, and
-    // `PartBox`, which is the drawing that would fix it.
+    // **A quotient is a rational, and the counts carry it.** `Consist` splits each into
+    // whole boxes plus at most one `PartBox`, so `{ crates: 3, units: 2 } ÷ 2` is
+    // `{ 1.5, 1 }` and stands on the deck as a crate, half a crate and a unit. It used to
+    // round up when it laid the row out, which graded right and drew wrong.
     case '÷':
       return { crates: crates / number, units: units / number };
     default:

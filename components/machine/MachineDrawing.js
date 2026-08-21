@@ -48,8 +48,14 @@ export class MachineDrawing extends Container {
   static PORT_HEIGHT = (Crate.HEIGHT * this.NOMINAL) / this.RUN_SIZE;
 
   // How deep the conveyor hangs below the deck it carries: the underside of the
-  // chain band, which is the belt's own visible bottom. The return rollers hang
-  // lower still, but they are slung under the run rather than part of its mass.
+  // chain band, which is the belt's own visible bottom.
+  //
+  // **`ConveyorBelt.depth` reports the same line now.** It used to report lower, because
+  // return rollers hung under the run — slung beneath it rather than part of its mass,
+  // which is why this constant was written out separately instead of reading that getter.
+  // Those are deleted; the two agree, and this stays written out because it is authored in
+  // the machine's own terms and `MachineDrawing` must not start depending on a belt
+  // *instance* to know where its own base is.
   static BELT_DEPTH = ConveyorBelt.OUTER_RADIUS * 2;
 
   // Where a **mounted** machine's base sits, in NOMINAL units — level with that

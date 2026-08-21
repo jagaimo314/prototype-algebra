@@ -3,7 +3,7 @@
 **The modules that are a function rather than a class.** Nothing in here draws
 itself; if it did it would be a component. `animate.js`, `applyMachine.js`,
 `artwork.js`, `convertVariable.js`, `machineAdjacency.js`, `precedence.js`,
-`puzzle.js`, `request.js`, `resolution.js`.
+`puzzle.js`, `rational.js`, `request.js`, `resolution.js`.
 
 Read `../CLAUDE.md` first. Two of these are documented elsewhere because they belong
 to what they serve rather than to this folder: **`applyMachine.js`** and
@@ -11,6 +11,42 @@ to what they serve rather than to this folder: **`applyMachine.js`** and
 are in [`../components/machine/CLAUDE.md`](../components/machine/CLAUDE.md), and
 **`precedence.js`** — the whole ordering rule, with no Pixi in it — is under "the
 run" in the root file, next to the choreography it decides.
+
+## Fractions
+
+**`rational.js`** is what a `÷` on a collection rests on. The board's numbers are simple
+fractions, and a float has lost two things about them.
+
+**Exactness.** `isSatisfied` compares with `===`, and float division leaves arithmetically
+correct chains a hair off: `x ÷49 ×49` comes back `0.9999999999999999` and
+`x ÷3 +1 −1 ×3` comes back `0.9999999999999998`. Both graded as **wrong**.
+`SchematicScene`'s `applyOperator` snaps every result now, and both pass.
+
+**The denominator.** `0.75` is three quarters or six eighths, and `PartBox` has to know
+which — `parts` is how many cut marks it draws. Recovering it also settles a question the
+division bench left open: a box halved and halved again is a **quarter wearing four marks**,
+not a box wearing two sets of halving marks, because the value carries its own fraction and
+the drawing reads it off rather than accumulating a record of what it has been through.
+
+**It snaps rather than carrying a rational type, and that is the trade.** A `Rational` class
+would be the fuller answer and would touch every arithmetic site on the board plus the JSON
+request format; recovering the fraction from the float is exact for every value this game can
+produce and costs one call at the end of `applyOperator`. `MAX_DENOMINATOR` (64) is a claim
+about the game rather than about arithmetic — far past anything a tray of `÷2`, `÷3` and
+`÷4` can build up to, and small enough that no float's noise can be mistaken for a
+legitimate fraction. A value that genuinely needs a bigger denominator comes back
+approximated, which is the one case this module is not exact for.
+
+- **`splitBoxes`** is the one every drawing calls: a count, split into the boxes it actually
+  is — so many whole ones and **at most one** part. That "at most one" is arithmetic rather
+  than a simplification (every rational is a whole number plus a proper fraction) and it is
+  the whole reason a fractional row is tractable: nothing needs arbitrary fractional layout,
+  only an integer count and one optional ragged box per kind. `Consist`, `HopperLoad` and
+  `convertVariable`'s `stageUnits` all lay a value out from it.
+- **`format`** sets a value as a mixed number with a vulgar glyph — `1½`, `⅔`, `−2¼` —
+  because the `Tally`'s readout already uses a slash to mean *out of*, and a second one inside
+  the left-hand number would be unreadable. Falls back to a decimal for a fraction Unicode has
+  no glyph for, the same trade `MachineFunction.GLYPHS` makes on a plate.
 
 ## An unknown opening
 

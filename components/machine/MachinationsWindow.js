@@ -27,8 +27,8 @@ export class MachinationsWindow extends Container {
   // the same hand as the run the row came off, and there is no second drawing of
   // a conveyor to keep in step.
   //
-  // It is **scaled to half**, which is what fits a run with barrels, flights and
-  // return rollers inside a 320 x 200 bubble. Everything halves with it, line
+  // It is **scaled to half**, which is what fits a run with barrels, idlers and a
+  // rotation arrow inside a 320 x 200 bubble. Everything halves with it, line
   // weights included, so the mechanism reads as lighter than the bubble around
   // it — correct for something this size, and the reason to reach for an
   // instance-level radius instead would be if it ever stopped reading at all.

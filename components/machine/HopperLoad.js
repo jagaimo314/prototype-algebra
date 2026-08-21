@@ -1,6 +1,8 @@
 import { Container, Graphics } from 'pixi.js';
 import { NegativeUnitTile } from '../units/NegativeUnitTile.js';
+import { PartBox } from '../units/PartBox.js';
 import { UnitTile } from '../units/UnitTile.js';
+import { splitBoxes } from '../../utils/rational.js';
 import { tween } from '../../utils/animate.js';
 import { theme } from '../../theme.js';
 
@@ -132,22 +134,35 @@ export class HopperLoad extends Container {
   // Three ways to fail it, and all three end the same way, with the plate saying
   // the number in type:
   //
-  //   a fraction   `1 + 1 ÷ 2` folds a `+1` into `+½`, and half a box is not a
-  //                drawing this has. Same gap `Operand` has and `MachineFunction`
-  //                covers with a vulgar-fraction glyph.
   //   past five    see MAX_DRAWN. A column that long is not a count you read, it
   //                is a column you would have to measure.
   //   zero         a spent or drained machine holds nothing, and nothing is not a
   //                number worth writing on a plate either.
+  //
+  // **A fraction used to be the third way, and it is not any more.** `1 + 1 ÷ 2` folds a
+  // `+1` into `+½`, and half a box is now a drawing this has: a `PartBox` standing in the
+  // throat, cut to the denominator the value carries. So a hopper states `+½` in material
+  // like any other held value, and the plate keeps the number only when there is genuinely
+  // too much of it to stand in a column. `Operand` still has that gap — see the rough
+  // edges; its boxes are hollow and a part-box's material is a solid fill, which is a
+  // conflict this class does not have because its boxes *are* the carriers.
   static statesInBoxes(count) {
-    return Number.isInteger(count) && count !== 0 && Math.abs(count) <= HopperLoad.MAX_DRAWN;
+    return count !== 0 && HopperLoad.boxesFor(count) <= HopperLoad.MAX_DRAWN;
+  }
+
+  // **How many boxes a count stands as**: the whole ones, plus one for a part if there is
+  // a part. Every rational is a whole number plus at most one proper fraction, so a column
+  // is never more than one box taller than its whole part — see `splitBoxes`.
+  static boxesFor(count) {
+    const { whole, numerator } = splitBoxes(count);
+    return whole + (numerator > 0 ? 1 : 0);
   }
 
   // What a **column** draws for a count. **All of it or none of it** — never a
   // short column, because a short column under a plate that has given the number
   // up would be the machine's only statement about what it holds, and wrong.
   static drawn(count) {
-    return HopperLoad.statesInBoxes(count) ? Math.abs(count) : 0;
+    return HopperLoad.statesInBoxes(count) ? HopperLoad.boxesFor(count) : 0;
   }
 
   // How many boxes this particular block draws, which is **not the same question
@@ -163,7 +178,10 @@ export class HopperLoad extends Container {
   // fold is — you cannot extract three of a numeral, and you cannot extract twelve
   // of one either — so the row ignores the cap and draws every box it has.
   get drawnCount() {
-    if (this.layout === HopperLoad.ROW) return Math.max(0, Math.floor(Math.abs(this.count)));
+    // A row draws every box it has, part included — which is what closed the gap where a
+    // `+½` folding under a `×4` sent a row of **nothing** across the pipe and brought a row
+    // of two back. The outbound leg is material now, the same as the return.
+    if (this.layout === HopperLoad.ROW) return HopperLoad.boxesFor(this.count);
     return HopperLoad.drawn(this.count);
   }
 
@@ -208,11 +226,31 @@ export class HopperLoad extends Container {
     this.boxes = [];
     this._stack.removeChildren();
 
-    const negative = count < 0;
     const drawn = this.drawnCount;
-    for (let i = 0; i < drawn; i++) this.boxes.push(this._addBox(negative));
+    if (drawn === 0) {
+      this._layOut();
+      return;
+    }
+
+    // The whole boxes, then the part on top of them if there is one. A part is a remainder,
+    // so it stands where a remainder stands: at the end of what it is left over from, which
+    // in a column is the top of the stack.
+    const { whole, numerator, parts, fraction, negative } = splitBoxes(count);
+
+    for (let i = 0; i < whole; i++) this.boxes.push(this._addBox(negative));
+    if (numerator > 0) this.boxes.push(this._addPart({ fraction, parts, negative }));
 
     this._layOut();
+  }
+
+  // **Part of a carrier standing in the throat**, cut to the denominator the value carries.
+  // Sized to the throat exactly as a whole box is — `this.box` is `UnitTile.SIZE` by
+  // derivation (`MachineDrawing.HOPPER_MOUTH_WIDTH`), which is the size a `PartBox` draws
+  // itself at, so the two stand flush with nothing to reconcile.
+  _addPart({ fraction, parts, negative }) {
+    const part = new PartBox({ kind: PartBox.KIND.UNIT, fraction, parts, negative });
+    this._stack.addChild(part);
+    return part;
   }
 
   _addBox(negative) {

@@ -191,10 +191,16 @@ export class CounterScene extends Container {
 
   // A fresh docket on the desk. Called for the first attempt and for every retry
   // — a refused docket is gone, and the next one is a new sheet of paper.
+  //
+  // **It is handed the request's own `in`**, which is what the drawing on it is of: the
+  // docket stands that cargo on its little belt, so the thing lying on the desk is already
+  // a picture of the board it opens onto rather than a generic sheet. Read off
+  // `this._request` rather than taken as an argument, because `present` has already set it
+  // and a retry has no new one to give — the same reason `_tutorial` is read there.
   newDocket() {
     this._clearDocket();
 
-    this._docket = new Docket(this._stage);
+    this._docket = new Docket(this._stage, { cargo: this._request?.in });
     this._docket.position.set(DOCKET.x, DOCKET.y);
     this._docket.alpha = 0;
     this._docketLayer.addChild(this._docket);

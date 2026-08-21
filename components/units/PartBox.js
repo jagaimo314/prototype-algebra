@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { Crate } from './Crate.js';
 import { CutMarks } from './CutMarks.js';
+import { NegativeUnitTile } from './NegativeUnitTile.js';
 import { UnitTile } from './UnitTile.js';
 import { theme } from '../../theme.js';
 
@@ -35,15 +36,49 @@ export class PartBox extends Container {
 
   static OUTLINE_WIDTH = Crate.OUTLINE_WIDTH;
 
-  constructor({ kind = PartBox.KIND.UNIT, fraction = 1, parts = 1, label = 'x' } = {}) {
+  // ------------------------------------------------------------------ the sign
+  //
+  // **A part-box is negative when its stroke is red**, and the stroke is the whole of the
+  // rule. The outline, the cut marks and the level line take `theme.negative` together, so
+  // what identifies a box as owed is the line around it rather than anything inside.
+  //
+  // That is a different answer from the one the whole carriers give, and it had to be. A
+  // `NegativeUnitTile` is deliberately **hollow** — marks on a field, nothing painted
+  // inside — while rule 3 above says a part-unit's material is a **solid fill** drawn to
+  // the level. The two cannot both be the identifier: a part drawn hollow has nothing left
+  // to say *how much* of it there is. So the fill goes on saying how much and the stroke
+  // says which sign, and the material inside takes the same red so a part never reads as a
+  // positive quantity sitting in a red box.
+  //
+  // The consequence worth knowing: **a negative part is more solid than a negative whole.**
+  // That is the price of the split, and it is paid in the one direction that keeps both
+  // readings — a hollow negative whole still reads as owed because a whole box has nothing
+  // else to say, and a filled negative part still reads as a quantity because its fill is
+  // the only thing that can state one.
+  constructor({ kind = PartBox.KIND.UNIT, fraction = 1, parts = 1, label = 'x', negative = false } = {}) {
     super();
 
     this.kind = kind;
     this.fraction = fraction;
     this.parts = parts;
+    this.negative = negative;
+
+    // One ink for the whole drawing, read once and used everywhere below — the same shape
+    // `Crate` uses for exactly the same reason: a sign that is stated by half a drawing is
+    // a sign that can be half missed.
+    this.ink = negative ? theme.negative : theme.line;
 
     if (kind === PartBox.KIND.CRATE) this._drawCrate(label);
     else this._drawUnit();
+  }
+
+  // **What this box is worth**, which is what a scale has to ask it rather than counting
+  // it. A whole `UnitTile` is one and a `NegativeUnitTile` is minus one; a part is that
+  // much of one. A part-**crate** is worth nothing here for the same reason a whole crate
+  // is: what an unknown comes to is a claim the sheet makes, not something the box carries.
+  get value() {
+    if (this.kind === PartBox.KIND.CRATE) return 0;
+    return this.negative ? -this.fraction : this.fraction;
   }
 
   // A part-box occupies a **whole** box's space — rule 1 — so anything laying out a row reads
@@ -61,8 +96,13 @@ export class PartBox extends Container {
     const size = UnitTile.SIZE;
     const level = size * this.fraction;
 
+    // The material, in this box's own ink — a negative part fills red, so what is *there*
+    // is stated in the same colour as the line around it. `NegativeUnitTile.DEFAULT_COLOR`
+    // rather than `theme.negative` directly: the carrier is the authority on what red a
+    // box worth minus one is drawn in, and asking it is what keeps the two from drifting.
     if (this.fraction > 0) {
-      this.addChild(new Graphics().rect(0, 0, level, size).fill(UnitTile.DEFAULT_COLOR));
+      const material = this.negative ? NegativeUnitTile.DEFAULT_COLOR : UnitTile.DEFAULT_COLOR;
+      this.addChild(new Graphics().rect(0, 0, level, size).fill(material));
     }
 
     this.addChild(new CutMarks({
@@ -71,6 +111,7 @@ export class PartBox extends Container {
       height: size,
       level,
       overInk: true,
+      color: this.ink,
     }));
 
     this.addChild(this._outline(0, 0, size, size));
@@ -92,7 +133,10 @@ export class PartBox extends Container {
     this.addChild(new Graphics().rect(left, top, w, h).fill(theme.sheet));
 
     if (this.fraction > 0) {
-      const crate = new Crate({ label });
+      // The crate inside takes the sign too, which is what turns its rails, posts and brace
+      // red — and leans the brace the other way, which is `Crate`'s own statement of a
+      // sign and not something to restate here.
+      const crate = new Crate({ label, negative: this.negative });
 
       if (this.fraction < 1) {
         const window = new Graphics().rect(left, top, w * this.fraction, h).fill(0xffffff);
@@ -103,7 +147,7 @@ export class PartBox extends Container {
       this.addChild(crate);
     }
 
-    this.addChild(new CutMarks({ parts: this.parts, left, top, width: w, height: h, level }));
+    this.addChild(new CutMarks({ parts: this.parts, left, top, width: w, height: h, level, color: this.ink }));
 
     // Last and always, so every box is the same size and the same weight whatever it carries.
     this.addChild(this._outline(left, top, w, h));
@@ -114,7 +158,7 @@ export class PartBox extends Container {
   _outline(left, top, w, h) {
     return new Graphics()
       .rect(left, top, w, h)
-      .stroke({ width: PartBox.OUTLINE_WIDTH, color: theme.line, join: 'round' });
+      .stroke({ width: PartBox.OUTLINE_WIDTH, color: this.ink, join: 'round' });
   }
 
   // Where the material actually ends. Without it the drawing simply runs out, and a box that
@@ -123,6 +167,6 @@ export class PartBox extends Container {
     return new Graphics()
       .moveTo(x, top)
       .lineTo(x, bottom)
-      .stroke({ width: PartBox.OUTLINE_WIDTH, color: theme.line });
+      .stroke({ width: PartBox.OUTLINE_WIDTH, color: this.ink });
   }
 }

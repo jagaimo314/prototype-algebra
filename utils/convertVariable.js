@@ -1,7 +1,9 @@
 import { Graphics } from 'pixi.js';
 import { Crate } from '../components/units/Crate.js';
+import { PartBox } from '../components/units/PartBox.js';
 import { UnitTile } from '../components/units/UnitTile.js';
 import { tween } from './animate.js';
+import { splitBoxes } from './rational.js';
 import { theme } from '../theme.js';
 
 // **An unknown opening into what it is worth.**
@@ -286,16 +288,33 @@ async function pulse(carrier, box) {
 // the same mechanism `VariableLegend` hides its units with. Inserting at the
 // carrier's own index in its own parent is what puts them there, whatever
 // container it happens to be standing in.
+// **`count` may be fractional**, and what comes out is then whole units plus one part.
+//
+// That happens when a *part* of a carrier is opened: half a crate at an unknown worth
+// three is worth one and a half, and the row it lays out has to say so. Every rational is
+// a whole number plus at most one proper fraction (see `splitBoxes`), so this is one
+// extra box at the end and no change to the layout — a `PartBox` reports a whole box's
+// `unitSize`, so `burst` measures the row exactly as it did.
+//
+// The part carries the **denominator** the split recovered, which is what its cut marks
+// are drawn to. A float would have thrown that away.
 function stageUnits(carrier, centre, count, stage) {
   const parent = carrier.parent;
   const units = [];
 
-  for (let i = 0; i < count; i++) {
-    const unit = new UnitTile(stage);
+  const { whole, numerator, parts, fraction, negative } = splitBoxes(count);
+
+  const stand = (unit) => {
     unit.eventMode = 'none';
     unit.position.set(centre.x - UnitTile.SIZE / 2, centre.y - UnitTile.SIZE / 2);
     parent.addChildAt(unit, parent.getChildIndex(carrier));
     units.push(unit);
+  };
+
+  for (let i = 0; i < whole; i++) stand(new UnitTile(stage));
+
+  if (numerator > 0) {
+    stand(new PartBox({ kind: PartBox.KIND.UNIT, fraction, parts, negative }));
   }
 
   return units;

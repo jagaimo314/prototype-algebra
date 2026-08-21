@@ -67,8 +67,8 @@ export class Crate extends Container {
   // differ.** A `NegativeUnitTile` is deliberately hollow — it is marks on a
   // field, and the stock behind it is its caller's business. A crate *is* a
   // panel: the sheet fill is the face the frame and the stencil are drawn on, not
-  // occlusion behind them, so taking it away would show the belt's flights
-  // through the box rather than make it read as owed.
+  // occlusion behind them, so taking it away would show the belt's chain and
+  // idlers through the box rather than make it read as owed.
   //
   // **A crossed face has no lean to give**, so on `VariableTile.DISPLAY.VISUAL`
   // the red carries the sign alone — a cross is symmetric and flipping it is a

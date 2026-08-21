@@ -64,7 +64,7 @@ Crate` and `PartBox → Crate`/`CutMarks`/`UnitTile` stay local.
 - **`Crate`** (`Crate.js`) — the cargo, with its value stencilled on the face. **32 × 32**, down from 42 when the machine went to 96 — and **exactly a `UnitTile`**, which grew to meet it when the `Tally` arrived. A crate and a unit are told apart by their drawing, never by their size; see `UnitTile` above for why the scale requires that. Local origin is **bottom-centre**, so `crate.position.set(...belt.cellCentre(i))` stands it in a cell with no arithmetic. **It is not a `Tile`** — not because of the old power-of-two rule, which is gone, but because nothing on the belt is draggable. Where a crate does have to be dragged, `VariableTile` **composes** one rather than subclassing it: the drag behaviour is the tile's, the face is the crate's, and there is still only one drawing of a crate.
   - **`brace` and `labelPlacement` are what let one crate carry two faces.** `brace` is `'single'` (the diagonal that makes a box read as a crate), `'cross'` (both diagonals, in the heavier `CROSS_WIDTH`) or `'none'`; `labelPlacement` is `'stencil'` (off-centre, in the clear triangle above the diagonal) or `'centre'`. The pairing is not free: a centred label needs `'none'`, because the usual diagonal runs straight through where it would stand. Both default to what the belt's cargo has always drawn, so nothing on the run changes.
   - **`negative` is the sign, and it reuses the rule `NegativeUnitTile` already set.** A crate worth minus one unknown is the same crate in **`theme.negative`** — outline, rails, posts, brace and stencil, one ink for the whole drawing so the sign is never half-stated — with **the diagonal leaning the other way**: a positive rises, a negative falls, exactly as the hatching does on a box. The corner stencil mirrors across the centreline with it, because a stencil goes in whichever triangle the brace leaves clear. Nothing on the belt makes one yet; `RequestBubble` does, for a request with a negative `crates` count.
-    - **The panel keeps its paper, and that is the one place the two carriers differ.** A `NegativeUnitTile` is deliberately hollow — it is marks on a field, and the stock behind it is its caller's business — which is what its explicit `hitArea` pays for. A crate *is* a panel: the `theme.sheet` fill is the face the frame and the stencil are drawn on, not occlusion behind them. Taking it away would show a belt's flights through the box rather than make it read as owed.
+    - **The panel keeps its paper, and that is the one place the two carriers differ.** A `NegativeUnitTile` is deliberately hollow — it is marks on a field, and the stock behind it is its caller's business — which is what its explicit `hitArea` pays for. A crate *is* a panel: the `theme.sheet` fill is the face the frame and the stencil are drawn on, not occlusion behind them. Taking it away would show a belt's chain and idlers through the box rather than make it read as owed.
     - **A crossed face has no lean to give.** `VariableTile.DISPLAY.VISUAL` draws both diagonals, and flipping a symmetric mark is a no-op — so on that face the red carries the sign alone. See the rough edges.
   - **`Crate.HEIGHT` is the authority and `MachineDrawing.PORT_HEIGHT` is derived from it** — a machine's mouth is cut to the cargo, so a crate reads as fitting the pipe it travels through. Changing the crate is now the whole change; the mouth follows.
   - **The derivation is the interesting part.** `PORT_HEIGHT` is in NOMINAL units, which are pixels only while a machine is drawn at `NOMINAL` — and one standing in the run is drawn at `RUN_SIZE` (96 of 128). So the mouth is authored at `Crate.HEIGHT × NOMINAL / RUN_SIZE`, scaling *up* by the reciprocal so it comes out a crate tall on the sheet. Declaring it flat, as it used to be, silently made the mouth three quarters of a crate the moment the machine shrank. `MachineDrawing` imports `Crate` for this; the cycle runs the other way (`MachineTile` → `MachineDrawing` → `Crate`) so it is safe.
@@ -73,6 +73,35 @@ Crate` and `PartBox → Crate`/`CutMarks`/`UnitTile` stay local.
 
 - **`PartBox`** (`PartBox.js`) — **part of a box, drawn as a gauge**, and a component rather than something the division bench keeps to itself because `DivisionWindow` drops one for the leftover of a division. Three rules, obeyed whether it is whole or part: the **outline is always drawn, always full size** (a box that has given material up is still a box-sized space, which is what keeps a consist the uniform size the cell pitch, the machine mouth and the tally's bore are all cut to); the **cut lines are always drawn** at every `i/parts`, so a whole box bearing a centre cut says *halves* and the denominator is stated by the boxes that survived intact; and the **cut side carries no material** — no line work on a crate, **no fill at all** on a unit. Each kind keeps its own origin, and `unitSize` reports the **whole** footprint, which is what lets one fall out of an extruder among whole units without any of `AdditionWindow`'s measurements knowing the difference.
 - **`CutMarks`** (`CutMarks.js`) — the divisions of a box, dashed. Parameterised by **`parts`** rather than by a divisor, because the two readings of `÷` disagree about the divisor and agree about this: `÷2` sharing a box into halves and `÷½` measuring a box in half-boxes both score it once, down the middle. **Dashed is where a box could come apart, solid is where it did** — so a level line is the caller's job and never appears here, and a mark that would land on one is skipped. `overInk` is not a preference: `theme.carrier` and `theme.line` are the *same value*, so a mark over material is drawn in the sheet's own stock and reads as a perforation, while one over the empty part of a footprint has paper behind it and goes back to ink.
+
+## A part of a box
+
+**`PartBox` is on the deck now**, which is what a `÷` on a collection needed. `Consist`
+holds whole carriers plus at most one part per kind (see `utils/rational.js`'s
+`splitBoxes`), and the three rules that class was built on all survive contact:
+
+- **The outline is full size** — so the cell pitch, the machine mouth and the tally's bore
+  still fit everything, at the price of the row's width no longer being its quantity.
+- **The cut marks state the denominator**, and the denominator now travels *with the value*
+  rather than being whatever divisor last acted on it. That settles the question the division
+  bench left open: a box halved and halved again is a **quarter wearing four marks**, not a
+  box wearing two sets of halving marks.
+- **The cut side carries no material.**
+
+**A negative part is defined by its stroke.** The outline, the cut marks and the level line
+take `theme.negative` together, so what identifies a box as owed is the line around it. That
+is a different answer from the one whole carriers give, and it had to be: a
+`NegativeUnitTile` is deliberately **hollow**, while a part-unit's material is a **solid
+fill** — and the fill is the only thing that can state *how much* of it there is. So the fill
+goes on saying how much, the stroke says which sign, and the material inside takes the same
+red so a part never reads as a positive quantity sitting in a red box. The consequence worth
+knowing is that **a negative part is more solid than a negative whole**; that is the price of
+the split, paid in the one direction that keeps both readings.
+
+`CutMarks` takes a `color` for this, and only for this — a red box with black dashes would
+be the sign stated by some of the drawing and not the rest. It does **not** apply over
+material, where a mark is drawn in the paper's own stock whatever colour the box is, because
+there it is a cut showing through ink rather than a line on paper.
 
 ## Known rough edges
 

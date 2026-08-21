@@ -84,7 +84,7 @@ export class UnitTile extends Tile {
   }
 
   // Paper first, then the marks. The stock is what makes a positive box occlude
-  // whatever it is standing over — a belt's flights, another box mid-fold — and
+  // whatever it is standing over — a belt's chain, another box mid-fold — and
   // it is the caller's job rather than `paintBox`'s for exactly that reason.
   //
   // Called from `Tile`'s constructor (via `_createVisual`) and again by

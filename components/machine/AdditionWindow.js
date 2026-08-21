@@ -29,8 +29,9 @@ import { tween } from '../../utils/animate.js';
 //
 // **KNOWN: this sequence does not read correctly on a drawn conveyor.** The
 // bubble's belt used to be a plain bar; it is now the board's own
-// `ConveyorBelt`, with flights and a rotation arrow, so it states that the deck
-// is *running*. This animation has the arriving value standing still on that
+// `ConveyorBelt`, and its **rotation arrow** states that the deck is *running*.
+// (The flights said it too and are gone; the arrow alone still says it, so this
+// is unchanged rather than closed.) This animation has the arriving value standing still on that
 // deck while unit after unit lands beside it and the dropped row shifts right —
 // and a thing standing still on a running belt is not something a drawing can
 // mean. The value cannot move, either: it is the term the row is being built

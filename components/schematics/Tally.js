@@ -1,9 +1,11 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { Crate } from '../units/Crate.js';
+import { PartBox } from '../units/PartBox.js';
 import { UnitTile } from '../units/UnitTile.js';
 import { NegativeUnitTile } from '../units/NegativeUnitTile.js';
 import { Wall } from './Wall.js';
 import { tween } from '../../utils/animate.js';
+import { format, snap } from '../../utils/rational.js';
 import { textResolution } from '../../utils/resolution.js';
 import { theme } from '../../theme.js';
 
@@ -143,7 +145,14 @@ export class Tally extends Container {
     this.postX = this.deckX + deckWidth / 2;
     this.footY = depth - Tally.FOOT_THICKNESS;
 
+    // **Two numbers, because a part-box separates them.** `count` is how many boxes are
+    // physically standing on the plate — it drives the slots, the courses and the drops,
+    // all of which are geometry, and a part occupies a **whole** box's footprint (rule 1 of
+    // `PartBox`) so it counts as one. `total` is what they come to, which is what the
+    // readout quotes and what a request is graded against. They were one number for as long
+    // as every box was worth one.
     this.count = 0;
+    this.total = 0;
     this._dropped = 0;
 
     // What this run is asked for, when a caller says. Null means the readout
@@ -376,7 +385,11 @@ export class Tally extends Container {
     if (!this._readout) return;
 
     const { gap, glyph } = Tally.READOUT;
-    this._readoutText.text = `${this.count}/${this.target ?? this.capacity}`;
+    // **The pile's value, not its box count**, and set as a mixed number — `1½` rather
+    // than `1.5`. The slash already means *out of*, so a second one inside the left-hand
+    // number would be unreadable; `format` uses a vulgar glyph and falls back to a decimal
+    // for a fraction Unicode has none for, the same trade `MachineFunction.GLYPHS` makes.
+    this._readoutText.text = `${format(this.total)}/${format(this.target ?? this.capacity)}`;
 
     const width = this._readoutText.width + gap + glyph;
     this._readoutText.x = Math.round(this.postX - width / 2);
@@ -385,19 +398,29 @@ export class Tally extends Container {
 
   // ------------------------------------------------------------------- state
 
-  // **Positive one, minus one, or neither.** `NegativeUnitTile` extends
-  // `UnitTile`, so the negative check has to come first. A `Crate` (or anything
-  // else `admit` is never actually handed) reads as 0, which is what keeps the
-  // cancellation check below from ever pairing a box with something that isn't a
-  // signed unit.
-  // What one box is worth as it crosses: a unit is one, a negative unit is minus
-  // one, anything else is not a thing this counts. **Public, because the scale is
-  // no longer the only thing counting what comes through the bore** — see
-  // `weighing`, and `SchematicScene._receive`. One rule, one place.
-  static signOf(box) {
+  // **What one box is worth as it crosses**, and the scale *measures* this now rather
+  // than counting boxes. A unit is one, a negative unit is minus one, and a **part-box is
+  // as much of one as there is of it** — which is the whole of what a scale had to learn in
+  // order to weigh a divided row. Anything else (a `Crate`, which never comes near the
+  // bore) reads as 0, and that is also what keeps the cancellation check below from ever
+  // pairing a box with something that is not a signed quantity.
+  //
+  // `NegativeUnitTile` extends `UnitTile`, so the negative check has to come first. A
+  // `PartBox` is neither and carries its own signed `value`, so it is asked directly.
+  //
+  // **Public, because the scale is no longer the only thing weighing what comes through the
+  // bore** — see `weighing`, and `SchematicScene._receive`. One rule, one place.
+  static valueOf(box) {
+    if (box instanceof PartBox) return box.value;
     if (box instanceof NegativeUnitTile) return -1;
     if (box instanceof UnitTile) return 1;
     return 0;
+  }
+
+  // Which way a box counts — a different question from how much it is worth, and the one
+  // the cancellation check asks.
+  static signOf(box) {
+    return Math.sign(Tally.valueOf(box));
   }
 
   // Takes ownership of one box arriving through the pipe. **A unit that meets its
@@ -409,8 +432,20 @@ export class Tally extends Container {
   // so the round-trip below already lands it at exactly the right height and only
   // x is left to change.
   async admit(box) {
+    // **A pair cancels only when it is equal *and* opposite**, which is two tests now that
+    // a box can be worth part of one. Opposite signs alone were enough while every box was
+    // worth one; a ½ meeting a −1 is opposite but not equal, and what should survive is a
+    // −½ — a box neither of them is. Drawing that means a *partial* annihilation, where the
+    // survivor is redrawn to what is left of it, and nothing on this board does that yet.
+    //
+    // So an unequal pair simply both stand, and the pile's **total** is still right — it is
+    // measured, not counted. What is wrong is only the drawing: two boxes standing where
+    // the answer is one. That is reachable only from a row holding both signs at once,
+    // which the machines cancel on contact so the deck never carries. See the rough edges.
     const top = this._boxes.at(-1);
-    if (top && Tally.signOf(box) !== 0 && Tally.signOf(box) === -Tally.signOf(top)) {
+    const value = Tally.valueOf(box);
+
+    if (top && value !== 0 && value === -Tally.valueOf(top)) {
       return this._cancel(box, top);
     }
 
@@ -429,7 +464,9 @@ export class Tally extends Container {
 
     await tween(box, { x: this._slotX(box, slot) }, Tally.SLIDE_MS);
 
+    // One more box standing (geometry) worth whatever it is worth (the reading).
     this.count++;
+    this.total = snap(this.total + Tally.valueOf(box));
     this._updateReadout();
 
     // A course has closed: make room for the next five. The last course has
@@ -480,6 +517,7 @@ export class Tally extends Container {
     top.destroy({ children: true });
 
     this.count--;
+    this.total = snap(this.total - Tally.valueOf(top));
     this._updateReadout();
 
     // **If the box just cleared was the one that closed its course, the plate
@@ -540,6 +578,7 @@ export class Tally extends Container {
     }
 
     const [box] = this._boxes.splice(course * Tally.PER_COURSE, 1);
+    this.total = snap(this.total - Tally.valueOf(box));
 
     this.count--;
     this._updateReadout();
@@ -608,6 +647,7 @@ export class Tally extends Container {
 
       this._boxes.push(box);
       this.count++;
+      this.total = snap(this.total + Tally.valueOf(box));
 
       if (this.count % Tally.PER_COURSE === 0 && this._dropped < this.drops) {
         this._dropped++;
@@ -626,6 +666,7 @@ export class Tally extends Container {
 
     this._boxes = [];
     this.count = 0;
+    this.total = 0;
     this._dropped = 0;
     this._pan.y = 0;
     this._updateReadout();

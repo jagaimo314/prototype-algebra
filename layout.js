@@ -87,8 +87,9 @@ export const PANEL_GAP = 40;
 // height - margin): 32..1056 across and 80..496 down.
 
 // One belt, and the pitch is a machine's own width rather than the class's 64.
-// That is what makes a cell one operation: at a shorter pitch a machine
-// straddles two cells and a flight runs straight through its operator plate.
+// That is what makes a cell one operation: at a shorter pitch a machine straddles
+// two cells, so the cell it was dropped into is not the cell it fills and an idler
+// runs up under its operator plate.
 // **The pitch is read off MachineTile, not written down here** — the machine
 // came down from 128 to 96 to fit more operations on a run, and the belt has to
 // follow it or the coupling is a comment rather than a fact.
@@ -187,7 +188,7 @@ export const RETURN = {
 // centred on the sheet and reaches at most x = 1000 at four cards wide (see
 // `CARD`) — so the note stands right of it with room to spare whatever the
 // tray holds. Only a **position** is given: the note's own size is its
-// class's to say (`RequestNote.WIDTH`/`HEIGHT`), the way `Docket.SIZE` is,
+// class's to say (`RequestNote.WIDTH`/`HEIGHT`), the way `Docket.WIDTH` is,
 // because nothing else on the board sizes it. `x`/`y` are the note's own
 // centre, since a rotated note wants to turn about its middle rather than a
 // corner.
@@ -252,20 +253,34 @@ export const DESK = { y: 470, surfaceDepth: 290 };
 //
 // **The note is drawn at half size in this room** (`CounterScene.NOTE_SCALE`), so
 // it is 100 × 75 here against the 200 × 150 the schematic pins in its corner. At
-// full size on a desk beside a 128px docket it read as the subject of the room
-// rather than as a slip that came with the order.
+// full size on a desk beside the docket it read as the subject of the room rather
+// than as a slip that came with the order.
 //
-// The pair is 208 × 175 and centred on the board's width: docket at
-// 536–664 × 528–656, note at 644–744 × 628–703, overlapping in a 20 × 28 patch of
-// the docket's corner — the same fraction of the note either size, since the
-// overlap halved with it. It stands 58 clear of the desk's back edge and 57 clear
-// of its front. The docket used to sit squarely in the middle of the desk on the
-// grounds that it was the only thing on it; it is not any more, so it is the
-// *pair* that is centred and the docket has moved left and up to make room.
+// **The composition is re-laid whenever the docket's box changes**, and it has changed
+// twice: square 128 → 160 × 100 when the sheet took the board's shape (see `Docket.ASPECT`,
+// and `booth.js` for why the lift requires it) → **240 × 150** now. The note does *not*
+// scale with it — it is a real note at half size, not part of the drawing — so the pair has
+// to be laid out again each time rather than multiplied through.
+//
+// The note sits **right and down on the corner tip**, at the same 24 × 20 overlap it had at
+// the smaller size: an absolute tuck rather than a proportional one, because what it must
+// not cover is the run, and the run does not move toward the corner as the sheet grows. At
+// 240 wide it now clears the belt entirely — the band ends at 692 and the note starts at
+// 698 — where at 160 it lay over the band's tail.
+//
+// The pair is **316 × 205** and centred on the board's width: docket at 482–722 × 513–663,
+// note at 698–798 × 643–718. The docket's own centreline is **602 either way**, which is
+// why `DELIVERY_HINT` needed a new `y` and no new `x`: the sheet grew leftward and rightward
+// about the same line.
+//
+// The echo the overlap exists for is intact: the schematic pins its own note in the sheet's
+// bottom-right (`REQUEST_NOTE` below), and the two still read as one object across the lift.
+//
+// It stands 43 clear of the desk's back edge and 42 clear of its front.
 
 // Where the docket lies when nobody is holding it. Top-left, because a Docket is
 // a Tile and a Tile hangs from its top-left corner.
-export const DOCKET = { x: 536, y: 528 };
+export const DOCKET = { x: 482, y: 513 };
 
 // The request note, in the room. Both points are the note's own **centre**,
 // since a `RequestNote` is drawn about its middle so its tilt turns it in place.
@@ -281,7 +296,7 @@ export const DOCKET = { x: 536, y: 528 };
 // lying over that corner costs the docket no reach.
 export const DESK_NOTE = {
   from: { x: 700, y: 448 },
-  rest: { x: 694, y: 665 },
+  rest: { x: 748, y: 680 },
 };
 
 // The customer, standing at the glass. `floorY` is below the window's lower
@@ -294,12 +309,12 @@ export const CUSTOMER = { x: 700, floorY: 470 };
 // Both ends are **clear of what they refer to** rather than touching it: a tail
 // starting on the docket would read as attached to it, and a head landing on the
 // customer would be drawing on them. It starts 21px above the docket's top edge
-// (528) on its centreline (600) — both moved when the docket did, since the tail
+// (513) on its centreline (602) — both moved when the docket did, since the tail
 // is about the docket and not about a point on the desk — and stops just under
 // the window's sill, which is the only stretch of the run it can end in without
 // lying over either the opening or the desk.
 export const DELIVERY_HINT = {
-  from: { x: 600, y: 507 },
+  from: { x: 602, y: 492 },
   to: { x: 692, y: 430 },
 };
 

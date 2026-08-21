@@ -1,9 +1,11 @@
 import { Container } from 'pixi.js';
 import { Crate } from '../units/Crate.js';
 import { NegativeUnitTile } from '../units/NegativeUnitTile.js';
+import { PartBox } from '../units/PartBox.js';
 import { UnitTile } from '../units/UnitTile.js';
 import { VariableTile } from '../units/VariableTile.js';
 import { tween } from '../../utils/animate.js';
+import { splitBoxes } from '../../utils/rational.js';
 
 // What the conveyor actually carries: a row of crates and unit tiles standing
 // together on the deck, moved as one.
@@ -38,16 +40,45 @@ export class Consist extends Container {
 
     // Crates first, then units, so the row reads the way the expression is
     // written: the unknowns, then the ones.
+    //
+    // **These hold the *whole* boxes only.** A count may be fractional now — a `÷`
+    // divides `crates` and `units` independently, so `3x + 2 ÷ 2` is `{ 1.5, 1 }` — and
+    // every rational is a whole number plus **at most one** proper fraction. So a kind is
+    // some number of whole carriers and, optionally, one ragged box at the end of them:
+    // `_cratePart` and `_unitPart`, each a `PartBox` or null.
+    //
+    // That "at most one" is arithmetic rather than a simplification, and it is the whole
+    // reason a fractional row is tractable: nothing here needs arbitrary fractional
+    // layout, only an integer count and one optional tail per kind.
     this._crates = [];
     this._units = [];
+    this._cratePart = null;
+    this._unitPart = null;
 
     // **Which kind of one this row is currently carrying.** `units` is signed, so a
     // row is either ones or minus-ones and never both — see `setContents`.
     this._unitClass = UnitTile;
   }
 
+  // **Wholes then the part, within each kind.** A part is a remainder, so it trails the
+  // boxes it is left over from — which also puts it against the boundary with the next
+  // kind rather than at the far end of the row.
   get members() {
-    return [...this._crates, ...this._units];
+    return [
+      ...this._crates,
+      ...(this._cratePart ? [this._cratePart] : []),
+      ...this._units,
+      ...(this._unitPart ? [this._unitPart] : []),
+    ];
+  }
+
+  // The members of each kind, in the order they stand. Used by the layout and by
+  // `detachLeading`, so there is one answer to "what is in this row and in what order".
+  get _sections() {
+    return [
+      { members: [...this._crates, ...(this._cratePart ? [this._cratePart] : [])], crate: true },
+      { members: [...this._units, ...(this._unitPart ? [this._unitPart] : [])], crate: false },
+    ];
   }
 
   // The **leading** member — the rightmost, the one at the head of a row
@@ -56,13 +87,23 @@ export class Consist extends Container {
   // taking it: the discharge weighs a unit and opens a crate, and those are
   // different moves.
   get leading() {
-    return this._units.at(-1) ?? this._crates.at(-1) ?? null;
+    return this.members.at(-1) ?? null;
   }
 
   // Not `width`: that is Pixi's own bounds-derived accessor, and assigning to it
   // rescales the container.
+  // **A part-box occupies a whole box's footprint** — rule 1 of `PartBox` — so this
+  // counts it as one. That is the price of a uniform box and it is worth naming: the row's
+  // width is no longer the quantity. `x + ½x` takes two crates of room for one and a half
+  // crates of value, and everything that measures a row — this, the approach to a
+  // machine's mouth, `Tally.mouthX` — is measuring **room**. The trade is deliberate: the
+  // cell pitch, the machine mouth and the tally's bore are all cut to one box, and a row of
+  // ragged widths fits none of them.
   get consistWidth() {
-    return this._crates.length * Crate.WIDTH + this._units.length * UnitTile.SIZE;
+    const crates = this._crates.length + (this._cratePart ? 1 : 0);
+    const units = this._units.length + (this._unitPart ? 1 : 0);
+
+    return crates * Crate.WIDTH + units * UnitTile.SIZE;
   }
 
   // Reconciles the row to the counts asked for, then lays it out. Members that
@@ -81,26 +122,94 @@ export class Consist extends Container {
   // revealed by *where it is* — it stands finished inside the pipe and comes out
   // as the pipe gives it back, so a fade running underneath would have it
   // materialising twice.
+  // **Both counts may be fractional**, and each is reconciled as *wholes plus at most one
+  // part* — see `splitBoxes`, and the note on the fields for why one is always enough.
+  //
+  // The whole boxes are reconciled in place as they always were, so a row that gains or
+  // loses a crate keeps the crates it already had. **A part is rebuilt rather than
+  // reconciled**: a `PartBox` is drawn to a fixed fraction and denominator at construction,
+  // there is nothing on it to set afterwards, and a row's part changes far less often than
+  // its wholes do.
   setContents({ crates = 0, units = 0 } = {}, { animate = false, fade = true } = {}) {
     const arrivals = [];
 
-    // A sign change is a different *kind* of box, not a different count of one, so
-    // the ones already standing cannot be reconciled in place — they are the wrong
-    // class and would be kept by the length checks below.
-    const wanted = Math.abs(units);
-    const Carrier = units < 0 ? NegativeUnitTile : UnitTile;
+    const crate = splitBoxes(crates);
+    const unit = splitBoxes(units);
+
+    // A sign change is a different *kind* of box, not a different count of one, so the ones
+    // already standing cannot be reconciled in place — they are the wrong class and would
+    // be kept by the length checks below.
+    const Carrier = unit.negative ? NegativeUnitTile : UnitTile;
 
     if (Carrier !== this._unitClass) {
       while (this._units.length) this._discard(this._units.pop());
       this._unitClass = Carrier;
     }
 
-    while (this._crates.length < crates) arrivals.push(this._push(this._crates, this._makeCrate()));
-    while (this._crates.length > crates) this._discard(this._crates.pop());
-    while (this._units.length < wanted) arrivals.push(this._push(this._units, this._makeUnit()));
-    while (this._units.length > wanted) this._discard(this._units.pop());
+    // **A negative crate is still not a thing this can build**, and the split is where that
+    // now shows. `splitBoxes` reports the sign for both kinds, but there is no negative
+    // `Crate` on the deck to build — see the rough edges — so a negative crate count still
+    // yields an empty crate section rather than boxes that are owed.
+    const wantedCrates = crate.negative ? 0 : crate.whole;
+
+    while (this._crates.length < wantedCrates) arrivals.push(this._push(this._crates, this._makeCrate()));
+    while (this._crates.length > wantedCrates) this._discard(this._crates.pop());
+    while (this._units.length < unit.whole) arrivals.push(this._push(this._units, this._makeUnit()));
+    while (this._units.length > unit.whole) this._discard(this._units.pop());
+
+    this._cratePart = this._reconcilePart(
+      this._cratePart,
+      crate.negative ? null : crate,
+      { crate: true, arrivals },
+    );
+    this._unitPart = this._reconcilePart(this._unitPart, unit, { crate: false, arrivals });
 
     return this._layOut({ animate, arrivals, fade });
+  }
+
+  // The one ragged box at the end of a kind, rebuilt when what is wanted has changed.
+  //
+  // Returns the part that should be standing there, which may be the one already standing:
+  // a row asked for the same contents twice must not throw away a box and make an identical
+  // one, because `_layOut` treats a new box as an **arrival** and would fade it in again.
+  _reconcilePart(existing, split, { crate, arrivals }) {
+    const wanted = split && split.numerator > 0 ? split : null;
+
+    // **Kept only if it is already the box being asked for**, and that is all three of its
+    // properties. A `PartBox` carries `fraction` and `parts` rather than a numerator, so
+    // the comparison is against those; and the **sign counts**, or a row going from `+½`
+    // to `−½` would keep the box it already had and state the wrong one.
+    //
+    // Getting this wrong is not a redraw, it is a **fade**: `_layOut` treats a new box as an
+    // arrival, so a row asked twice for the same contents would flash its part each time.
+    if (
+      existing &&
+      wanted &&
+      existing.parts === wanted.parts &&
+      existing.fraction === wanted.fraction &&
+      existing.negative === wanted.negative
+    ) {
+      return existing;
+    }
+
+    if (existing) this._discard(existing);
+    if (!wanted) return null;
+
+    const part = new PartBox({
+      kind: crate ? PartBox.KIND.CRATE : PartBox.KIND.UNIT,
+      fraction: wanted.fraction,
+      parts: wanted.parts,
+      // **The sign is the stroke's**, which is the whole of how a part states one — a
+      // red-outlined box is owed. See `PartBox`.
+      negative: wanted.negative,
+      label: crate ? this.label : undefined,
+    });
+
+    part.eventMode = 'none';
+    this.addChild(part);
+    arrivals.push(part);
+
+    return part;
   }
 
 
@@ -120,7 +229,12 @@ export class Consist extends Container {
     const member = this.leading;
     if (!member) return null;
 
-    (this._units.length ? this._units : this._crates).pop();
+    // Off the end of the row, whichever of the four holdings that is. A part trails the
+    // wholes of its own kind, so it is taken before them.
+    if (member === this._unitPart) this._unitPart = null;
+    else if (this._units.length) this._units.pop();
+    else if (member === this._cratePart) this._cratePart = null;
+    else this._crates.pop();
 
     const world = member.getGlobalPosition();
     into.addChild(member);
@@ -160,18 +274,24 @@ export class Consist extends Container {
 
   // A Crate stands on its own base and a Tile hangs from its top-left, so each
   // kind gets its own vertical treatment against the same deck line at y = 0.
+  // **The origin a member hangs from is its kind's, not its class's.** A crate and a
+  // part-crate both stand on their bottom-centre; a tile and a part-unit both hang from
+  // their top-left. `PartBox` keeps each kind's own origin precisely so that a part drops
+  // into a row exactly where the whole thing would, which is what lets this walk the two
+  // sections rather than test every member.
   _layOut({ animate = false, arrivals = [], fade = true } = {}) {
     let x = -this.consistWidth / 2;
     const settling = [];
 
-    for (const crate of this._crates) {
-      settling.push(this._place(crate, x + Crate.WIDTH / 2, 0, { animate, arrivals, fade }));
-      x += Crate.WIDTH;
-    }
-
-    for (const unit of this._units) {
-      settling.push(this._place(unit, x, -UnitTile.SIZE, { animate, arrivals, fade }));
-      x += UnitTile.SIZE;
+    for (const { members, crate } of this._sections) {
+      for (const member of members) {
+        settling.push(
+          crate
+            ? this._place(member, x + Crate.WIDTH / 2, 0, { animate, arrivals, fade })
+            : this._place(member, x, -UnitTile.SIZE, { animate, arrivals, fade }),
+        );
+        x += crate ? Crate.WIDTH : UnitTile.SIZE;
+      }
     }
 
     return Promise.all(settling);

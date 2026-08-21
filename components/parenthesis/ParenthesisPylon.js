@@ -82,9 +82,12 @@ import { theme } from '../../theme.js';
 //     `ConveyorBelt.OUTER_RADIUS * 2` is that underside — the same line
 //     `MachineDrawing.RUN_BASE` takes a mounted machine's body down to, so the
 //     pylon's foot, the belt's bottom and the machine's base are all measured from
-//     one datum. Deliberately *not* `ConveyorBelt.depth`, which includes the return
-//     rollers: those are slung under the middle of a span and never at the ends, so a
-//     pylon standing at a join has nothing but band above its foot.
+//     one datum. It was deliberately *not* `ConveyorBelt.depth`, which used to include
+//     the return rollers — those were slung under the middle of a span and never at the
+//     ends, so a pylon standing at a join had nothing but band above its foot. **The
+//     rollers are no longer drawn and `depth` is the band's underside**, so the two now
+//     report the same number; this stays written out because the *reason* is still the
+//     reason, and it is what makes the line right if the rollers ever come back.
 //
 // At the board's sizes: **109.6 above the deck, 52 above it for the column's top, 89
 // below for the foot — 198.6 tall.**

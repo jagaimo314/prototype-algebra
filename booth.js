@@ -113,7 +113,22 @@ const SCRIM_ALPHA = 0.62;
 // Where the drawing starts from, as a fraction of the board: the docket is that
 // much of the board's width, so it grows from its own size rather than from an
 // arbitrary one.
-const DOCKET_SCALE = Docket.SIZE / BOARD.width;
+//
+// **And from its own *shape*, which is what the assertion below is for.** This scale is
+// applied to both axes, so the board arrives at `Docket.WIDTH` by `BOARD.height` times the
+// same fraction — and unless the docket is that tall, the drawing flying out of it is a
+// different rectangle from the one it left. While the docket was square it was: 128 x 80
+// coming out of 128 x 128. The docket carries `ASPECT` rather than importing `BOARD`
+// (no component reads `layout.js`), so this is the one place that knows both and can say
+// so.
+const DOCKET_SCALE = Docket.WIDTH / BOARD.width;
+
+if (Math.abs(Docket.ASPECT - BOARD.width / BOARD.height) > 1e-9) {
+  throw new Error(
+    `Docket.ASPECT (${Docket.ASPECT}) must be BOARD.width / BOARD.height ` +
+      `(${BOARD.width / BOARD.height}), or the lift grows the drawing into a different shape`,
+  );
+}
 
 let focused = false;
 let transitioning = false;

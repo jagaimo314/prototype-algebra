@@ -1,19 +1,26 @@
 import { Container, Graphics, Ticker } from 'pixi.js';
 import { theme } from '../../theme.js';
 
-// A chain-and-flight conveyor, drawn as line art in the same hand as
-// MachineDrawing: a closed band wrapped around a barrel at each end, with
-// uprights standing proud of the deck.
+// A chain conveyor, drawn as line art in the same hand as MachineDrawing: a
+// closed band wrapped around a barrel at each end, carrying idlers under the
+// deck, and a rotation arrow on each barrel.
 //
 // It is drawn as a floating elevation, with no supports under it. Machines now
 // stand *in* the run rather than beside it, and legs below the frame competed
 // with the thing the player is actually looking at — an elevation is allowed to
 // stop at the part it is about.
 //
-// The flights are the reason this exists rather than a plain belt. They divide
-// the run into cells of a fixed pitch, so a crate is *in* a cell rather than
-// somewhere along a surface — which is what lets position be counted instead of
+// **The run is divided into cells of a fixed pitch**, so a crate is *in* a cell rather
+// than somewhere along a surface — which is what lets position be counted instead of
 // measured. Everything the caller needs to place cargo comes off `cellCentre`.
+//
+// **That division is arithmetic, and it used to be drawn as well.** Flights — uprights
+// standing proud of the deck at every cell boundary — marked it, and were once the stated
+// reason this class existed rather than a plain belt. They are **gone**, along with the
+// return rollers that hung under the bottom run. What states a cell now is what stands in
+// one: a `Dropzone`'s dashed outline at a station, a machine filling the cell it was
+// dropped into, and cargo taking `cellCentre` unmodified. An empty stretch of deck reads
+// as continuous surface, which is what it is.
 //
 // Length is variable and expressed in cells, not pixels: `new ConveyorBelt({
 // cells: 5 })` is five cells long between its two barrel axes. The drawn width
@@ -39,17 +46,21 @@ export class ConveyorBelt extends Container {
   // Outer edge of the band — the belt's true extremity at each end.
   static OUTER_RADIUS = this.BARREL_RADIUS + this.BAND;
 
-  // How far apart two belts must stand, end to end, for the cell rhythm to
-  // carry across the join. A flight stands over each end barrel, so butting two
-  // belts against each other would put those two flights only 2 * OUTER_RADIUS
-  // apart — a visibly short cell at the seam. Leaving this gap instead keeps
-  // every cell the same width, and the gap is exactly the span a transfer plate
-  // has to bridge.
+  // How far apart two belts must stand, end to end, for **a seam to consume exactly one
+  // pitch** — so a run broken at a station is the same width as an unbroken one and every
+  // cell keeps its place whether the run is one belt or five. See `SchematicScene`, which
+  // is what relies on it: a belt of n cells standing at `BELT.x + from * pitch` puts its
+  // own `cellCentre(i)` at exactly `_cellX(from + i)`.
+  //
+  // The argument used to be made about flights — one stood over each end barrel, so butting
+  // two belts put those two only `2 * OUTER_RADIUS` apart, a visibly short cell at the
+  // seam. The flights are gone and the number is unchanged, because what it was really
+  // keeping true was the **cell centres**, which nothing drawn was ever needed for.
+  //
+  // Nothing reads this constant: the segments are placed from `layout.js` and the
+  // arithmetic works out to the same thing. It is kept as the statement of a constraint
+  // those positions have to go on satisfying.
   static SEAM_GAP = this.CELL_PITCH - this.OUTER_RADIUS * 2;
-
-  // How far a flight stands above the deck, and its total drawn length. The
-  // difference is the part below the deck, where it meets the chain.
-  static FLIGHT_RISE = 20;
 
   static HUB_RADIUS = 5;
   static SPOKE_RADIUS = 11;
@@ -70,11 +81,6 @@ export class ConveyorBelt extends Container {
   static STRINGER = { drop: 4, height: 10 };
 
   static IDLER_RADIUS = 6;
-  static RETURN_ROLLER_RADIUS = 7;
-
-  // Roughly one return roller per this many cells, then spaced evenly across
-  // the span so the run stays symmetric whatever the length.
-  static CELLS_PER_RETURN_ROLLER = 3;
 
   static OUTLINE_WIDTH = 2.2;
   static DETAIL_WIDTH = 1.3;
@@ -127,13 +133,23 @@ export class ConveyorBelt extends Container {
     return this.axisY + ConveyorBelt.STRINGER.drop + ConveyorBelt.STRINGER.height;
   }
 
-  // The lowest thing the belt draws, measured down from the deck: the underside
-  // of a return roller, which hangs below the band, the barrels and the stringer
-  // alike. Anything that has to fit a belt *into* something reads this rather
-  // than adding the statics up itself — see MachinationsWindow, which stands one
-  // clear of the bottom of its bubble.
+  // The lowest thing the belt draws, measured down from the deck. Anything that has to fit
+  // a belt *into* something reads this rather than adding the statics up itself — see
+  // `MachinationsWindow`, which stands one clear of the bottom of its bubble.
+  //
+  // **It is the band's underside.** It used to be the underside of a **return roller**,
+  // which hung below the band, the barrels and the stringer alike; those are gone, and the
+  // stringer is the only other candidate — it stops higher (`STRINGER.drop + height` is 14
+  // against the band's 22), so the band is the lowest thing left.
+  //
+  // **Three datums that had drifted now agree**, and it is worth saying which. This is
+  // `axisY + OUTER_RADIUS`, and `axisY` *is* `OUTER_RADIUS` — so it is exactly
+  // `MachineDrawing.BELT_DEPTH` (`OUTER_RADIUS * 2`), the line a mounted machine takes its
+  // body down to, and exactly the datum `ParenthesisPylon` measures its foot from. All
+  // three were the same line already; the return rollers were the only reason this getter
+  // reported a different one.
   get depth() {
-    return this.axisY + ConveyorBelt.OUTER_RADIUS + ConveyorBelt.RETURN_ROLLER_RADIUS * 2;
+    return this.axisY + ConveyorBelt.OUTER_RADIUS;
   }
 
   // x of the left and right barrel axes, in local units.
@@ -145,27 +161,11 @@ export class ConveyorBelt extends Container {
     return ConveyorBelt.OUTER_RADIUS + this.span;
   }
 
-  // Where flight `i` stands, for i in 0..cells. The end flights sit directly
-  // over their barrel, which is where a flight is as the chain leaves the drum.
-  flightX(i) {
-    return ConveyorBelt.OUTER_RADIUS + i * this.cellPitch;
-  }
-
   // The standing place for cargo in cell `i`, for i in 0..cells-1. y is the
   // deck, so a Crate — which is drawn up from its own base — takes this
   // position unmodified.
   cellCentre(i) {
     return { x: ConveyorBelt.OUTER_RADIUS + (i + 0.5) * this.cellPitch, y: 0 };
-  }
-
-  // Evenly spaced x positions across the span, used for anything the run needs
-  // a handful of rather than one per cell.
-  _spacedAcrossSpan(count) {
-    const positions = [];
-    for (let i = 0; i < count; i++) {
-      positions.push(ConveyorBelt.OUTER_RADIUS + (this.span * (i + 0.5)) / count);
-    }
-    return positions;
   }
 
   _draw() {
@@ -176,7 +176,6 @@ export class ConveyorBelt extends Container {
     this._drawAxis();
     this._drawRollers();
     this._drawBand();
-    this._drawFlights();
     this._drawBarrels();
   }
 
@@ -218,11 +217,14 @@ export class ConveyorBelt extends Container {
     this.addChild(axis);
   }
 
-  // Carrying idlers under the deck, one per cell, and a few return rollers slung
-  // beneath the bottom run on hairline hangers.
+  // Carrying idlers under the deck, one per cell.
+  //
+  // **These are the only circles under the run now.** Return rollers hung below the bottom
+  // run on hairline hangers, further down and a few per belt rather than one per cell; they
+  // are gone, and `depth` came up to the band's underside with them. What tells the two
+  // apart is where they sat: an idler is *just under the deck*, carrying it.
   _drawRollers() {
-    const { BAND, OUTER_RADIUS, IDLER_RADIUS, RETURN_ROLLER_RADIUS, STRINGER } = ConveyorBelt;
-    const { DETAIL_WIDTH, HAIRLINE_WIDTH, HAIRLINE_ALPHA } = ConveyorBelt;
+    const { BAND, IDLER_RADIUS, DETAIL_WIDTH } = ConveyorBelt;
 
     const idlerY = BAND + IDLER_RADIUS;
     const idlers = new Graphics();
@@ -232,23 +234,6 @@ export class ConveyorBelt extends Container {
     idlers.fill(theme.sheet);
     idlers.stroke({ width: DETAIL_WIDTH, color: theme.line });
     this.addChild(idlers);
-
-    const returnY = this.axisY + OUTER_RADIUS + RETURN_ROLLER_RADIUS;
-    const hangerTop = this.axisY + STRINGER.drop + STRINGER.height;
-    const count = Math.max(1, Math.round(this.cells / ConveyorBelt.CELLS_PER_RETURN_ROLLER));
-
-    const hangers = new Graphics();
-    const rollers = new Graphics();
-    for (const x of this._spacedAcrossSpan(count)) {
-      hangers.moveTo(x, hangerTop).lineTo(x, returnY);
-      rollers.circle(x, returnY, RETURN_ROLLER_RADIUS);
-    }
-    hangers.stroke({ width: HAIRLINE_WIDTH, color: theme.line, alpha: HAIRLINE_ALPHA });
-    rollers.fill(theme.sheet);
-    rollers.stroke({ width: DETAIL_WIDTH, color: theme.line });
-
-    // Hangers first so the roller's own fill caps them off.
-    this.addChild(hangers, rollers);
   }
 
   // The chain: one closed band around both barrels. It has to be a true ring —
@@ -304,21 +289,6 @@ export class ConveyorBelt extends Container {
     }
 
     return points;
-  }
-
-  // The uprights. Drawn after the band so each one reads as passing up through
-  // a slot in the deck rather than sitting on top of it.
-  _drawFlights() {
-    const { BAND, FLIGHT_RISE, OUTLINE_WIDTH } = ConveyorBelt;
-
-    const flights = new Graphics();
-    for (let i = 0; i <= this.cells; i++) {
-      const x = this.flightX(i);
-      flights.moveTo(x, BAND).lineTo(x, -FLIGHT_RISE);
-    }
-    flights.stroke({ width: OUTLINE_WIDTH, color: theme.line, cap: 'round' });
-
-    this.addChild(flights);
   }
 
   _drawBarrels() {

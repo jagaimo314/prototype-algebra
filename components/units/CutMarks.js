@@ -30,6 +30,14 @@ export class CutMarks extends Container {
   // is already fighting an ink field and needs everything it has.
   static ALPHA = 0.7;
 
+  // `color` is the ink the marks are cut in, and it exists so a **negative** part-box can
+  // cut its own in red. A part-box states its sign with its stroke, and the cut marks are
+  // part of that stroke — leaving them at `theme.line` would give a red box black dashes,
+  // which is the sign stated by some of the drawing and not the rest.
+  //
+  // It does not apply over material: a mark crossing the solid part of a box is drawn in
+  // the **paper's** stock whatever colour the box is, because there it is a cut showing
+  // through ink rather than a line on paper.
   constructor({
     parts = 1,
     width,
@@ -38,6 +46,7 @@ export class CutMarks extends Container {
     top = 0,
     level = Infinity,
     overInk = false,
+    color = theme.line,
   } = {}) {
     super();
 
@@ -51,7 +60,7 @@ export class CutMarks extends Container {
       CutMarks.dashedLine(mark, x, top, x, top + height);
       mark.stroke({
         width: CutMarks.LINE_WIDTH,
-        color: overMaterial ? theme.sheet : theme.line,
+        color: overMaterial ? theme.sheet : color,
         alpha: overMaterial ? 1 : CutMarks.ALPHA,
       });
 

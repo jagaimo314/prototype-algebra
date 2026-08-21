@@ -15,9 +15,9 @@ import { BOARD } from '../layout.js';
 // The board runs in **precedence order, not belt order**. With `1 + 3 × 2` on the
 // belt the `×` binds first, reaching back over the `+` to multiply what it is
 // holding — and there is nothing on the sheet that says so. The drive lever says
-// the run has started and the flights say the deck is moving, but *which of the
-// four machines is the one working right now* is currently a fact the player can
-// only recover from the answer. On a board whose whole argument is that arithmetic
+// the run has started and the barrels' rotation arrows say the deck is moving, but
+// *which of the four machines is the one working right now* is currently a fact the
+// player can only recover from the answer. On a board whose whole argument is that arithmetic
 // has an order, that is the wrong thing to leave unsaid.
 //
 // ---------------------------------------------------------------- two states
