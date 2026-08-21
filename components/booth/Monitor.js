@@ -1,6 +1,21 @@
 import { Container, Sprite } from 'pixi.js';
 import { loadArtwork, withArtwork } from '../../utils/artwork.js';
 
+// **DEPRECATED: nothing builds a Monitor any more.** The request is a note the
+// customer hands through the window and leaves on the desk — a `RequestNote`, the
+// same one the schematic pins in the sheet's corner — so the desk carries paper
+// and nothing else, and `booth.js` no longer preloads `monitor.png`. `layout.js`
+// keeps `MONITOR` marked deprecated beside it, for the derivation rather than the
+// numbers.
+//
+// It is kept whole rather than deleted because the three facts below are
+// *measurements off a file* — where the screen is inside the casing, where the
+// casing is inside the image's box, and where the art stops and the drop shadow
+// starts — and those cost an afternoon to take and nothing to keep. Everything
+// below this line describes the live path it used to be on.
+//
+// ---------------------------------------------------------------------------
+//
 // The monitor on the desk, and the screen the request is written on.
 //
 // **This is where the request lives now.** It used to be a speech bubble floating

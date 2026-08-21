@@ -61,8 +61,11 @@ export class AdditionWindow extends MachinationsWindow {
 
   static SHIFT_DURATION_MS = 200;
   static FALL_DURATION_MS = 250;
+  // How long the finished row takes to travel off the right edge of the bubble.
+  // There is no `EXIT_STAGGER_MS` beside it any more: the row leaves in one piece
+  // (see `_clearBubble`), and the only staggered exit left is the delivery out
+  // through the machine's outlet, which reads the base class's value.
   static EXIT_DURATION_MS = 400;
-  static EXIT_STAGGER_MS = 150;
   static CLOSE_WAIT_MS = 300;
   static CLEAR_MARGIN = 20;
   static LEFT_MARGIN = 20;
@@ -197,9 +200,9 @@ export class AdditionWindow extends MachinationsWindow {
     const units = cargo ? [cargo, ...dropped] : [...dropped];
 
     // 8) slide everything right, clear of the bubble's visible area (the belt
-    // mask clips them from view once they pass its right edge) —
-    // last-in-first-out, so the most recently generated unit leads and what
-    // arrived leaves last.
+    // mask clips them from view once they pass its right edge) — **all of it at
+    // once, keeping the spacing step 7 just closed up**. The row is one value by
+    // now, so it leaves as one thing rather than a box at a time.
     await this._clearBubble(units);
 
     // 9) hide the bubble now that the row is safely out of sight behind it.
@@ -373,6 +376,13 @@ export class AdditionWindow extends MachinationsWindow {
   // that already has boxes on the belt keeps one row in one order: **first
   // dropped ends up rightmost**, because every drop lands at the drop point and
   // then shoves the whole group right.
+  //
+  // **Only `+` and `−` come through here now.** `DivisionWindow` briefly borrowed this
+  // loop with a factory parameter, so that a `÷` could extrude the *kind* that went in;
+  // it has since stopped extruding at all — its gate ejects through its own outlet the way
+  // the press does — and the parameter went with it. So the premise this loop is written on
+  // is intact again: **what an extruder makes is a property of the machine**, and "+3"
+  // means three more ones on the belt whatever arrived.
   async _extrude(count, dropX, dropped) {
     const Carrier = this.constructor.EXTRUDES;
 
@@ -393,8 +403,8 @@ export class AdditionWindow extends MachinationsWindow {
       // 3) that unit cost the machine a charge, so a slug leaves the gauge the
       // moment it lands — on a window that has one. A `+` or a `−` does not:
       // it states what it holds in its hopper, and the bubble no longer repeats
-      // it. `DivisionWindow` runs this same loop and does still keep a gauge,
-      // which is why the call is here rather than removed.
+      // it. Nothing else runs this loop today, so this is the call keeping the
+      // *fact* stated rather than a live second caller.
       this.spendCharge();
 
       // 4) ...then everything dropped so far (this one included) animates
@@ -406,6 +416,27 @@ export class AdditionWindow extends MachinationsWindow {
     return dropped;
   }
 
+  // **The row leaves as one thing.** Every box takes the same shift over the same
+  // interval, so the spacing `_closeUp` has just established survives all the way
+  // off the edge of the mask.
+  //
+  // **It used to leave staggered, and that was wrong twice over.** `units` is not
+  // in belt order: what arrived leads the list and the extruded boxes follow it in
+  // the order they were *made*, which is right to left — every drop lands at the
+  // drop point and shoves the group right, so the **last** box made is the one
+  // standing furthest **left**. Staggering by index therefore started the
+  // second-from-left box, then the middle, then the rightmost, and only then what
+  // arrived: boxes crossing over each other on their way out, which reads as one
+  // departure per box in a scrambled order rather than as a row being carried off.
+  // Sorting the delays into belt order would have fixed the crossing and left the
+  // other half standing — by the time the sequence reaches here the boxes are one
+  // value (`_closeUp` pushing what arrived flush against them is the drawing saying
+  // exactly that), and a value does not leave a box at a time.
+  //
+  // The stagger is still right where the row is being **delivered** rather than
+  // carried off — see `MachinationsWindow._emergeFromMachine`, which pushes the
+  // boxes out through the outlet one after another because a pipe passes one at a
+  // time. That one reads `EXIT_STAGGER_MS` off the base class.
   _clearBubble(units) {
     // Nothing survived. `2 − 2` is a real answer and it is the empty collection;
     // the arithmetic below would take the minimum of nothing and shift the exit by
@@ -417,23 +448,14 @@ export class AdditionWindow extends MachinationsWindow {
     // sequence those are the same thing — what arrived leads the list and ends up
     // leftmost — but subtraction can cancel the arriving value away entirely,
     // leaving a list whose first entry is the *rightmost* box. Taking the minimum
-    // means the whole row clears the mask whatever survived it.
+    // means the whole row clears the mask whatever survived it — and, now that one
+    // shift moves all of them, that it clears it without changing shape.
     const leftmost = Math.min(...units.map((unit) => MachinationsWindow.leftOf(unit)));
     const shift = clearX - leftmost;
-    const lastIndex = units.length - 1;
 
-    const exits = units.map((unit, i) => {
-      // LIFO: the last unit created (highest index) has zero delay; the
-      // original tile (index 0) waits for everyone else to go first.
-      const delay = (lastIndex - i) * AdditionWindow.EXIT_STAGGER_MS;
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          tween(unit, { x: unit.x + shift }, AdditionWindow.EXIT_DURATION_MS).then(resolve);
-        }, delay);
-      });
-    });
-
-    return Promise.all(exits);
+    return Promise.all(
+      units.map((unit) => tween(unit, { x: unit.x + shift }, AdditionWindow.EXIT_DURATION_MS)),
+    );
   }
 
 }

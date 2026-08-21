@@ -61,9 +61,17 @@ import { BOARD } from '../layout.js';
 // from `+`. Four fills, four boxes. A leftover too small to fill the gate drops a `PartBox`
 // instead, the same drawing the still above uses.
 //
-// A case the sequence cannot draw — a crate in the row — falls back to **holding the bubble
-// open**, which is what this window did before it had a sequence. `Release window` (or
-// `__PROBE__.release()`) closes it; `Reset ÷½` replays.
+// **A crate in the row is drawn now.** It used to fall back to holding the bubble open —
+// what this window did before it had a sequence — and it no longer does: the gate goes
+// through a row one **kind** at a time and puts out the kind that went in, so `3x ÷ 2` is a
+// crate and half a crate. `test/animation-test.js`'s `÷2` quadrant is where that runs.
+//
+// So `Release window` (and `__PROBE__.release()`) now have nothing to trigger them.
+// `_hold` / `release` survive on the class as a bench affordance — a way to stop a bubble
+// and look at it — rather than as the operator's failure path, because a promise nothing
+// resolves stalls `runDrive` and takes the board with it. This button is the bench that
+// affordance is for; it is idle until something calls `_hold` deliberately. `Reset ÷½`
+// replays.
 //
 // **Three options drawn here and removed**, so they are not re-proposed: a fraction bar
 // under the whole row (the deck line *is* a bar — elegant, and it deferred the arithmetic

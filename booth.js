@@ -4,7 +4,6 @@ import { SchematicScene } from './scenes/SchematicScene.js';
 import { Background } from './components/booth/Background.js';
 import { Customer } from './components/booth/Customer.js';
 import { Docket } from './components/booth/Docket.js';
-import { Monitor } from './components/booth/Monitor.js';
 import { isSatisfied } from './utils/request.js';
 import { loadRequests } from './requests.js';
 import { tween } from './utils/animate.js';
@@ -45,10 +44,12 @@ app.stage.eventMode = 'static';
 // then walk in a frame or two late and the window would show its backstop first;
 // awaited here, the room is whole on the first paint.
 //
-// The monitor needs it more than the other two: it reads the **screen's place
-// inside the casing** off the texture's own dimensions, so until that lands it
-// has nowhere to put the request.
-await Promise.all([Background.preload(), Customer.preload(), Monitor.preload()]);
+// **Two, not three.** The monitor used to be preloaded here and needed it more
+// than the others — it read the screen's place inside its own casing off the
+// texture's dimensions, so until that landed it had nowhere to put the request.
+// The request is a note the customer hands over now, drawn from `theme.js` like
+// everything else on paper, and the desk loads nothing.
+await Promise.all([Background.preload(), Customer.preload()]);
 
 const counter = new CounterScene(app.stage);
 app.stage.addChild(counter);

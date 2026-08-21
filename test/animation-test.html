@@ -8,59 +8,52 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #1a1a1a; }
     #app { display: block; }
-    #controls {
+
+    /* **Positioned from the script, not from here.** Each control stands under the
+       rig it belongs to, and the script is what knows where that is — nothing scales
+       the stage on this page, so a stage pixel is a CSS pixel and one set of
+       coordinates can place the machine and its button alike. The page used to
+       hand-align its captions in this stylesheet and carry a comment saying so; this
+       is that comment's fix. Only the look lives here. */
+    .control {
       position: fixed;
-      top: 16px;
-      left: 16px;
-      display: flex;
-      gap: 8px;
       z-index: 1;
-    }
-    #controls button {
       font-family: Arial, sans-serif;
+    }
+
+    button.control {
+      width: 96px;
       font-weight: bold;
-      font-size: 14px;
-      padding: 8px 16px;
+      font-size: 13px;
+      padding: 6px 0;
       border: none;
       border-radius: 4px;
       background: #3498db;
       color: white;
       cursor: pointer;
     }
-    #controls button:hover { background: #2980b9; }
-    /* The specimen row's caption. The board itself carries almost no words; a
-       harness is not the board, and three machines that differ only in what is
-       stacked in their hoppers need saying which is which.
+    button.control:hover { background: #2980b9; }
 
-       Nothing scales the stage on this page, so a CSS pixel is a stage pixel and
-       these line up with SPECIMENS by hand. Under the machines rather than over
-       them: the stacks grow upward, so above is the one place the labels could
-       not go. */
-    #specimens {
-      position: fixed;
-      top: 706px;
-      left: 300px;
-      display: flex;
-      gap: 124px;
-      font-family: Arial, sans-serif;
+    /* The specimen's caption. The board itself carries almost no words; a harness is
+       not the board, and a machine that differs from its neighbours only in what is
+       stacked in its hopper needs saying which it is. Under the machine rather than
+       over it: the stack grows upward, so above is the one place it could not go. */
+    #specimen-caption {
+      width: 96px;
       font-size: 13px;
       color: #7f8c8d;
-      z-index: 1;
+      text-align: center;
     }
-    #specimens span { width: 96px; }
   </style>
 </head>
 <body>
-  <div id="controls">
-    <button id="reset-addition">Reset Addition</button>
-    <button id="reset-multiplication">Reset Multiplication</button>
-    <button id="reset-variable">Reset Variable</button>
-  </div>
-  <div id="specimens">
-    <span>+3</span>
-    <span>&minus;3</span>
-    <span>+&minus;3</span>
-  </div>
+  <button class="control" id="reset-addition">Reset +2</button>
+  <button class="control" id="reset-multiplication">Reset &times;2</button>
+  <button class="control" id="reset-subtraction">Reset &minus;2</button>
+  <button class="control" id="reset-division">Reset &divide;2</button>
+
+  <div class="control" id="specimen-caption">+&minus;3</div>
+
   <div id="app"></div>
   <script type="module" src="./animation-test.js"></script>
 </body>

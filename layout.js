@@ -11,6 +11,11 @@ import { Monitor } from './components/booth/Monitor.js';
 // where the monitor's casing sits inside its own image file is a fact only that
 // file knows. Neither module imports this one back, so the dependency runs one
 // way only.
+//
+// The `Monitor` import is now the odd one: nothing builds a monitor any more, and
+// `MONITOR` below is kept deprecated rather than deleted (see it, and `PIN`). It
+// is a static read at module load and costs a parse, which is the price of the
+// entry staying honest instead of decaying into four numbers nobody can check.
 export const BOARD = { width: 1280, height: 800 };
 
 export const GRID_UNIT_SIZE = 32;
@@ -229,17 +234,55 @@ export const BOOTH = {
 //
 // **`surfaceDepth` has to clear everything lying on the desk.** It is the depth
 // of the surface itself, and the front face is whatever is left below it — so at
-// 290 the surface runs 470–760 and the front is the last 40px. The docket is the
-// binding constraint: it sits at 571 and is 128 tall, so it ends at 699 and the
-// near edge is 61px in front of it. **Move the docket and this moves with it** —
-// a docket hanging over the edge is exactly the bug the old 26px lip had.
+// 290 the surface runs 470–760 and the front is the last 40px. **The request
+// note is the binding constraint now**, not the docket: the note's lower edge
+// lands at 703 and its drop shadow at 705, so the near edge is 55px in front of
+// it. **Move either piece and this moves with it** — paper hanging over the edge
+// is exactly the bug the old 26px lip had.
 export const DESK = { y: 470, surfaceDepth: 290 };
 
-// Where the docket lies when nobody is holding it: squarely in the middle of the
-// desk, since it is the only thing on it and the only thing to touch. Top-left,
-// because a Docket is a Tile and a Tile hangs from its top-left corner — so this
-// is the desk's centre (640, (470 + 800) / 2) less half of Docket.SIZE.
-export const DOCKET = { x: 576, y: 571 };
+// ------------------------------------------------------- the pair on the desk
+//
+// Two things lie on this desk now: the blank work order, and the note the
+// customer handed over saying what they want. They are placed as **one
+// composition** rather than each on its own — the note is tucked over the
+// docket's bottom-right corner, which is the same relationship the schematic
+// has (the note in the sheet's bottom-right, `REQUEST_NOTE` below), and that
+// repetition is what makes the two notes read as one object across the lift.
+//
+// **The note is drawn at half size in this room** (`CounterScene.NOTE_SCALE`), so
+// it is 100 × 75 here against the 200 × 150 the schematic pins in its corner. At
+// full size on a desk beside a 128px docket it read as the subject of the room
+// rather than as a slip that came with the order.
+//
+// The pair is 208 × 175 and centred on the board's width: docket at
+// 536–664 × 528–656, note at 644–744 × 628–703, overlapping in a 20 × 28 patch of
+// the docket's corner — the same fraction of the note either size, since the
+// overlap halved with it. It stands 58 clear of the desk's back edge and 57 clear
+// of its front. The docket used to sit squarely in the middle of the desk on the
+// grounds that it was the only thing on it; it is not any more, so it is the
+// *pair* that is centred and the docket has moved left and up to make room.
+
+// Where the docket lies when nobody is holding it. Top-left, because a Docket is
+// a Tile and a Tile hangs from its top-left corner.
+export const DOCKET = { x: 536, y: 528 };
+
+// The request note, in the room. Both points are the note's own **centre**,
+// since a `RequestNote` is drawn about its middle so its tilt turns it in place.
+//
+// `from` is where it is handed over: the customer's centreline (`CUSTOMER.x`) at
+// the window's sill (436 + `sillDepth`), so it comes into the room *through the
+// opening* rather than fading up on the desk. It is drawn after the desk and so
+// passes in front of the wall on its way down, which is what a thing being
+// handed across a counter does.
+//
+// `rest` is where it lands, over the docket's bottom-right corner. It is not
+// draggable and not interactive — the request is a statement, not a part — so it
+// lying over that corner costs the docket no reach.
+export const DESK_NOTE = {
+  from: { x: 700, y: 448 },
+  rest: { x: 694, y: 665 },
+};
 
 // The customer, standing at the glass. `floorY` is below the window's lower
 // edge, so the frame crops them part-way down the chest the way a service window
@@ -251,14 +294,22 @@ export const CUSTOMER = { x: 700, floorY: 470 };
 // Both ends are **clear of what they refer to** rather than touching it: a tail
 // starting on the docket would read as attached to it, and a head landing on the
 // customer would be drawing on them. It starts 21px above the docket's top edge
-// (571) on its centreline (640), and stops in the band of wall between the sill
-// (386) and the desk (470), which is the only stretch of the run it can end in
-// without lying over either.
+// (528) on its centreline (600) — both moved when the docket did, since the tail
+// is about the docket and not about a point on the desk — and stops just under
+// the window's sill, which is the only stretch of the run it can end in without
+// lying over either the opening or the desk.
 export const DELIVERY_HINT = {
-  from: { x: 640, y: 550 },
+  from: { x: 600, y: 507 },
   to: { x: 692, y: 430 },
 };
 
+// **Deprecated: nothing builds a Monitor any more.** The request is a note the
+// customer hands over and leaves on the desk (`DESK_NOTE` above), not a typed-up
+// order on a terminal, so the desk is bare but for the paper on it. Kept for the
+// same reason `PIN` is: `components/booth/Monitor.js` is still in the tree and
+// anyone putting it back would want the position — and the derivation below is
+// the part that would be tedious to work out twice.
+//
 // The monitor the request is displayed on. `baseY` is where it stands, on the
 // desk's surface — a Monitor hangs from its base at the casing's centre the way
 // the customer and a crate do.

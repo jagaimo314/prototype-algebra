@@ -1,114 +1,105 @@
 import { Application, Container } from 'pixi.js';
+import { AdditionWindow } from '../components/machine/AdditionWindow.js';
 import { Consist } from '../components/schematics/Consist.js';
+import { DivisionWindow } from '../components/machine/DivisionWindow.js';
 import { MachineTile } from '../components/machine/MachineTile.js';
-import { MultiplicationWindow } from '../components/machine/MultiplicationWindow.js';
 import { MachineFunction } from '../components/machine/MachineFunction.js';
-import { ValueTile } from '../components/units/ValueTile.js';
-import { VariableTile } from '../components/units/VariableTile.js';
-import { checkMachineAdjacency } from '../utils/machineAdjacency.js';
+import { MultiplicationWindow } from '../components/machine/MultiplicationWindow.js';
+import { SubtractionWindow } from '../components/machine/SubtractionWindow.js';
 import { setTextResolution, watchDevicePixelRatio } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
-// A standalone harness for debugging a single machine's popup animation in
-// isolation, without dragging tiles through the full game. Each rig gets its
-// own Container so "Reset" can destroy everything the animation spawned
-// (window, dropped/stamped tiles, output row) in one shot and replay it.
+// A standalone harness for debugging the machination bubbles in isolation, without
+// dragging tiles through the full game.
 //
-// `createInput` decides what gets fed in, which is how the variable rig checks
-// that MultiplicationWindow's `new tile.constructor(...)` cloning preserves
-// the tile's class rather than quietly producing blanks.
+// **Four rigs, one cargo, four operators.** Every rig is handed the *same* row —
+// `{ crates: 3, units: 2 }`, which reads `3x + 2` — and a machine set to the same
+// number, so the only thing that differs between the four quadrants is the operation.
+// That is the whole point of the page: four sequences that have to be told apart are
+// laid out where they can be watched against each other rather than one at a time.
 //
-// **`createCargo` is the other kind of feed, and it is a whole row.** A rig that
-// declares one skips `checkMachineAdjacency` entirely and hands the cargo straight
-// to the window — see `spawnRig`. That is the case the retired claw could never
-// take, and the reason the claw is retired. The `×` rig is the one that uses it.
+//   `+2`  extrudes two units beside what arrived           → `3x + 4`
+//   `×2`  presses two copies of each section               → `6x + 4`
+//   `−2`  annihilates against the two units on the belt    → `3x`
+//   `÷2`  measures each kind against the gate                → `1.5x + 1`
 //
-// **The addition rig no longer carries a magazine.** A `+` or a `−` loads its
-// operand into its hopper as the carriers themselves — see `HopperLoad` — so the
-// `+3` below stands three units in its throat and its plate reads `+` alone. The
-// two `×` rigs still show a tube, which is what the magazine path is now for —
-// and the row rig is the only one that shows it being **refilled**, between the
-// units section and the crate section.
+// **The `÷2` quadrant is the one to watch, and it is the newest drawing on the page.** Its
+// gate is the press's own shell — same size, same inlet and outlet — with **two ghosted
+// slots** in the window instead of a tally: one per box the measure takes, so the slot
+// count *is* the divisor. They fill as material crosses the mouth; a full set collapses the
+// readout to nothing and one box leaves the outlet.
+//
+// The two units fill both slots once and one unit comes out. Then the three crates fill
+// them once for a whole crate — and the third crate fills only one slot, so the other pulses
+// and goes **dashed** (nothing is coming), the gate fires anyway, and **half a crate**
+// leaves. That part-box is the only place in the codebase a `PartBox` is drawn by anything
+// that runs.
+//
+// It used to hold its bubble open forever instead: `_measure` demanded that every member of
+// the row be exactly a `UnitTile`, and a row with crates in it fell back to a promise
+// nothing resolved.
+//
+// **Every rig is a row rig**, which is a change from the three this page used to
+// carry. Three consequences worth knowing, all of them coverage this page gave up:
+//
+//   - **`checkMachineAdjacency` has no caller left anywhere.** It was already
+//     deprecated and this page was its last one. Nothing here needs it — a `Consist`
+//     has no `unitSize` for it to read — so the cargo is handed straight to the
+//     window, the same way `SchematicScene` walks a row in itself.
+//   - **Nothing exercises `_emergeFromMachine` any more.** A bubble handed a row owns
+//     nothing (see `MachinationsWindow`), so no rig here reaches the delivery out
+//     through the machine's outlet. That path is only taken with a single `Tile`,
+//     which nothing on this page now builds.
+//   - **Nor the single-tile clone.** `MultiplicationWindow._cloneOf`'s
+//     `new tile.constructor(...)` branch is still exercised — the row's two units go
+//     through it — but a `ValueTile` and a `VariableTile` going through it are not.
+//     The row's crates cover the *other* branch, the one a constructor cannot do.
+const CARGO = { crates: 3, units: 2 };
+const LABEL = 'x';
+
+// Which bubble plays which operator. The same map `SchematicScene` keeps, written out
+// here rather than imported because that one is a module-private of a scene — and this
+// page's whole subject is the four of them side by side.
+const MACHINATION_WINDOWS = {
+  '+': AdditionWindow,
+  // U+2212 MINUS SIGN and U+00D7 / U+00F7, not a hyphen and not the letter x. The
+  // plate and this map read the same string off the same `MachineFunction`.
+  '−': SubtractionWindow,
+  '×': MultiplicationWindow,
+  '÷': DivisionWindow,
+};
+
+// **The quadrants, and the JS owns them.** A bubble is 320 x 200 and opens directly
+// above its machine, so a rig's whole footprint is that bubble, the 96px machine under
+// it, and the button under that — about 320 x 340. Nothing on this page scales the
+// stage, so these are CSS pixels as well as stage pixels, which is what lets one set of
+// numbers place both the machine *and* its button. The page used to hand-align its
+// captions in the stylesheet and say so; this is that comment's fix rather than a
+// second copy of it.
 const RIGS = [
-  {
-    buttonId: 'reset-addition',
-    operator: '+',
-    number: 3,
-    x: 300,
-    y: 380,
-    createInput: (stage) => new ValueTile(stage, { value: 5 }),
-  },
-  // **The multiplication rig is a whole row, because a row is what the conveyor
-  // actually carries.** It was a single `ValueTile`, which the variable rig beside it
-  // already covers the interesting half of; this is the case the retired claw could
-  // never take at all.
-  //
-  // `{ crates: 3, units: 2 } × 3` is the press with both of its halves loaded. The
-  // units go in first (a `Consist` lays crates left and units right, and it is fed
-  // rightward), three firings run off a copy of that section each, the **gauge
-  // refills**, and then the three crates go through the same way. Fifteen boxes out,
-  // reading `9x + 6`, laid out crates-left and units-right with nothing sorting them.
-  //
-  // It is also the only place a **bare `Crate`** goes through a window. A crate is not
-  // a `Tile`, so it cannot be cloned by class the way the two tile rigs are; if
-  // `_cloneOf` ever loses its crate case this is the rig that shows blanks.
-  //
-  // **It deliberately overflows.** Fifteen boxes is 480px of output, and the 20px
-  // `COPY_GAP` the press opens between sets adds five more, so about 580px is trying
-  // to stand in a bubble 320 wide against an exit face at roughly x=127 — five or six
-  // boxes are visible and the rest are cut by the belt mask as they are made. The
-  // input row is clipped on the left at the start for the same reason. That is the
-  // bubble's known size gap (see the rough edges), and a rig that runs into it is more
-  // useful than one sized to avoid it.
-  {
-    buttonId: 'reset-multiplication',
-    operator: '×',
-    number: 3,
-    x: 760,
-    y: 380,
-    createCargo: (stage) => {
-      const row = new Consist(stage, { label: 'x' });
-      row.setContents({ crates: 3, units: 2 });
-      return row;
-    },
-  },
-  {
-    buttonId: 'reset-variable',
-    operator: '×',
-    number: 3,
-    x: 1220,
-    y: 380,
-    createInput: (stage) => new VariableTile(stage),
-  },
+  { buttonId: 'reset-addition', operator: '+', number: 2, x: 200, y: 240 },
+  { buttonId: 'reset-multiplication', operator: '×', number: 2, x: 700, y: 240 },
+  { buttonId: 'reset-subtraction', operator: '−', number: 2, x: 200, y: 600 },
+  { buttonId: 'reset-division', operator: '÷', number: 2, x: 700, y: 600 },
 ];
 
-// **The three hopper-loaded faces, standing still.** Nothing is fed into these
-// and nothing animates: they are here to be compared, because the whole of the
-// change is what a `+` or a `−` looks like at rest and two of the three cases
-// cannot be reached any other way — nothing else in the codebase builds a machine
-// holding a negative.
+// **One specimen, and it is the one the rigs cannot draw.** This was a row of three —
+// `+3`, `−3` and `+−3` — from before the page had a live `−`. Two of those three now
+// stand in the quadrants above with their hoppers loaded and draining, so keeping still
+// copies of them beside the running ones is the redundancy this cleanup was for.
 //
-// **Below the rigs, not above them.** A box in the hopper is a full `UnitTile`
-// now that the throat is cut to one, so a stack of three stands 96px over the
-// machine — which is exactly the band a rig's machination bubble opens into. The
-// specimens went under instead, where nothing is drawn.
-//
-// Left to right they are the three the plate/hopper split has to keep apart:
-//
-//   `+3`   plus, over three positive boxes    — add three
-//   `−3`   minus, over three positive boxes   — take three away
-//   `+−3`  plus, over three *negative* boxes  — add three owed
-//
-// The last two compute the same thing and are not the same machine, which is the
-// point of drawing the operator and the operand in two different places. Note
-// that only the first two can actually *run*: a negative operand is a drawing for
-// now and nothing downstream — `precedence.js`, `applyOperator`, the request
-// format — has been taught the sign. See the rough edges in CLAUDE.md.
-const SPECIMENS = [
-  { operator: '+', number: 3, x: 300, y: 600 },
-  { operator: '−', number: 3, x: 520, y: 600 },
-  { operator: '+', number: -3, x: 740, y: 600 },
-];
+// **`+−3` is the one nothing else builds**: a plus plate over three *negative* boxes,
+// which computes what `−3` computes and is not the same machine. It is the whole
+// argument for drawing the operator and the operand in two different places, and it
+// cannot run — nothing downstream knows the sign (see the rough edges). So it stays as
+// a drawing to look at, which is all it ever was.
+const SPECIMEN = { operator: '+', number: -3, x: 1080, y: 600 };
+
+// How far under a machine its Reset button sits, and how far under the specimen its
+// caption does. The specimen's is further because a caption is type and a button is a
+// control, and type wants more air than a box does.
+const BUTTON_DROP = 10;
+const CAPTION_DROP = 14;
 
 const app = new Application();
 
@@ -133,7 +124,40 @@ setTextResolution(app.renderer.resolution, app.stage);
 app.renderer.on('resize', () => setTextResolution(app.renderer.resolution, app.stage));
 watchDevicePixelRatio(app);
 
-function spawnRig({ operator, number, x, y, createInput, createCargo }) {
+// **The cargo is built fresh for every run**, never cloned from a template. A window
+// takes the row apart — `detachLeading`, `setContents`, members destroyed outright — so
+// a shared one would come back to the next rig already spent.
+function createCargo() {
+  const row = new Consist(app.stage, { label: LABEL });
+  row.setContents(CARGO);
+  return row;
+}
+
+// **The same order `applyMachine` runs in**, minus the adjacency walk that got a loose
+// carrier to the machine in the first place: drain the hopper, play the bubble, empty
+// whatever the machine was still holding.
+//
+// The drain is why this is worth mirroring rather than just calling `showMachinations`.
+// A `+` or a `−` stands its operand in its throat as boxes, and those go down the
+// throat *before* the bubble opens — the machine cannot be thinking with material still
+// in its mouth. Only a `HopperLoad` drains, and the `×2` and `÷2` rigs hold a `Magazine`
+// on the tile instead (nothing here passes `operand: true`), so both calls are no-ops for
+// the right-hand column.
+async function runRig(machineTile, bubble) {
+  await machineTile.drainLoad();
+
+  // Reset destroys the whole rig, and the drain above is a real interval to be reset
+  // during. `tween` resolves rather than throws on a destroyed target precisely so the
+  // caller can make this check, which is where the decision belongs.
+  if (bubble.destroyed) return;
+
+  await bubble.showMachinations();
+
+  if (machineTile.destroyed) return;
+  machineTile.emptyLoad();
+}
+
+function spawnRig({ operator, number, x, y }) {
   const container = new Container();
   container.x = x;
   container.y = y;
@@ -143,43 +167,23 @@ function spawnRig({ operator, number, x, y, createInput, createCargo }) {
   container.addChild(machineTile);
   machineTile.addMachineFunction(new MachineFunction({ operator, number }));
 
-  // **A row is handed straight to the window.** `checkMachineAdjacency` only walks a
-  // single `Tile` in — it reads `unitSize` and reparents into `contentLayer`, and a
-  // `Consist` has neither — and it is deprecated besides. `SchematicScene` does that
-  // walk itself with a mask and a stop line; a harness whose whole subject is the
-  // bubble does not need to, so the window is built and run directly, the same way
-  // `applyMachineMultiplication` builds it.
-  if (createCargo) {
-    const bubble = new MultiplicationWindow(app.stage, createCargo(app.stage), machineTile);
-    bubble.x = machineTile.x + machineTile.unitSize / 2 - MultiplicationWindow.WIDTH / 2;
-    bubble.y = machineTile.y - MultiplicationWindow.HEIGHT;
-    container.addChild(bubble);
-    bubble.showMachinations();
+  // **The cargo is handed straight to the window.** `checkMachineAdjacency` only ever
+  // walked a single `Tile` in — it reads `unitSize` and reparents into `contentLayer`,
+  // and a `Consist` has neither — and it is deprecated besides. `SchematicScene` does
+  // that walk itself with a mask and a stop line; a harness whose whole subject is the
+  // bubble does not need to.
+  const Window = MACHINATION_WINDOWS[operator];
+  const bubble = new Window(app.stage, createCargo(), machineTile);
+  bubble.x = machineTile.x + machineTile.unitSize / 2 - Window.WIDTH / 2;
+  bubble.y = machineTile.y - Window.HEIGHT;
+  container.addChild(bubble);
 
-    return { container, machineTile, inputTile: null };
-  }
+  runRig(machineTile, bubble);
 
-  const inputTile = createInput(app.stage);
-  inputTile.x = -inputTile.unitSize;
-  // Centre on the machine's port line, the way main.js places the input.
-  inputTile.y = Math.round((machineTile.unitSize - inputTile.unitSize) / 2);
-  container.addChild(inputTile);
-
-  return { container, machineTile, inputTile };
+  return { container, machineTile };
 }
 
-function resetRig(config) {
-  const previous = rigsByButtonId.get(config.buttonId);
-  if (previous) previous.container.destroy({ children: true });
-
-  const rig = spawnRig(config);
-  rigsByButtonId.set(config.buttonId, rig);
-  // A row rig has already started its own sequence; there is no loose carrier
-  // standing beside the machine for adjacency to notice.
-  if (rig.inputTile) checkMachineAdjacency(rig.inputTile, new Set([rig.machineTile]));
-}
-
-// A machine and nothing else — no input, no adjacency check, so it never runs.
+// A machine and nothing else — no cargo and no window, so it never runs.
 function spawnSpecimen({ operator, number, x, y }) {
   const machineTile = new MachineTile(app.stage);
   machineTile.position.set(x, y);
@@ -193,12 +197,31 @@ function spawnSpecimen({ operator, number, x, y }) {
   return machineTile;
 }
 
+// Each button stands under its own rig rather than in a strip at the top of the page.
+// Four sequences meant to be compared are four things to start where you are already
+// looking, and a strip put every control as far as possible from three of them.
+function placeControl(element, { x, y, drop }) {
+  element.style.left = `${x}px`;
+  element.style.top = `${y + MachineTile.SIZE + drop}px`;
+}
+
 const rigsByButtonId = new Map();
 
+function resetRig(config) {
+  const previous = rigsByButtonId.get(config.buttonId);
+  if (previous) previous.container.destroy({ children: true });
+
+  rigsByButtonId.set(config.buttonId, spawnRig(config));
+}
+
 for (const config of RIGS) {
-  document.getElementById(config.buttonId).addEventListener('click', () => resetRig(config));
+  const button = document.getElementById(config.buttonId);
+  placeControl(button, { ...config, drop: BUTTON_DROP });
+  button.addEventListener('click', () => resetRig(config));
+
   resetRig(config);
 }
 
 // Built once and never reset — there is nothing for a reset to undo.
-for (const specimen of SPECIMENS) spawnSpecimen(specimen);
+spawnSpecimen(SPECIMEN);
+placeControl(document.getElementById('specimen-caption'), { ...SPECIMEN, drop: CAPTION_DROP });

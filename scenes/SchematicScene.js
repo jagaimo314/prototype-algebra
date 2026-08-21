@@ -16,7 +16,7 @@ import { Consist } from '../components/schematics/Consist.js';
 import { DriveLever } from '../components/schematics/DriveLever.js';
 import { Ledger } from '../components/schematics/Ledger.js';
 import { Tally } from '../components/schematics/Tally.js';
-import { RequestNote } from '../components/schematics/RequestNote.js';
+import { RequestNote } from '../components/RequestNote.js';
 import { CoordinatePlane } from '../components/graphing/CoordinatePlane.js';
 import { PlotPoint } from '../components/graphing/PlotPoint.js';
 import { DebugButton } from '../components/DebugButton.js';

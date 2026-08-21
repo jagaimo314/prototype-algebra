@@ -53,18 +53,46 @@ export class Crate extends Container {
   // symbol — so it is drawn heavier than the frame it lies inside.
   static CROSS_WIDTH = 3;
 
+  // ------------------------------------------------------------ the sign
+  //
+  // **A crate worth minus one unknown, drawn the way a minus-one box is.**
+  // `NegativeUnitTile` settled how this board states a sign: the same part in
+  // `theme.negative`, with **the diagonal leaning the other way** — a positive
+  // rises, a negative falls, which is the drafting convention for two parts in
+  // section that are not the same part. A crate's single brace is the only
+  // diagonal it has, so it is the one that leans, and the corner stencil mirrors
+  // with it because a stencil goes in whichever triangle the brace leaves clear.
+  //
+  // **The panel keeps its paper, and that is the one place the two carriers
+  // differ.** A `NegativeUnitTile` is deliberately hollow — it is marks on a
+  // field, and the stock behind it is its caller's business. A crate *is* a
+  // panel: the sheet fill is the face the frame and the stencil are drawn on, not
+  // occlusion behind them, so taking it away would show the belt's flights
+  // through the box rather than make it read as owed.
+  //
+  // **A crossed face has no lean to give**, so on `VariableTile.DISPLAY.VISUAL`
+  // the red carries the sign alone — a cross is symmetric and flipping it is a
+  // no-op. See the rough edge in this folder's CLAUDE.md.
+
   constructor({
     label,
     width = Crate.WIDTH,
     height = Crate.HEIGHT,
     brace = Crate.BRACE.SINGLE,
     labelPlacement = Crate.LABEL_PLACEMENT.STENCIL,
+    negative = false,
   } = {}) {
     super();
 
     this.crateWidth = width;
     this.crateHeight = height;
     this.brace = brace;
+    this.negative = negative;
+
+    // One ink for the whole drawing — outline, rails, posts, brace and stencil
+    // alike — so the sign is never half-stated. Read before `_drawBody`, which
+    // is why it is assigned here rather than derived at each use.
+    this.ink = negative ? theme.negative : theme.line;
 
     this._drawBody();
 
@@ -77,7 +105,12 @@ export class Crate extends Container {
     });
     this._label.anchor.set(0.5);
     const offset = Crate.LABEL_OFFSET[labelPlacement];
-    this._label.position.set(width * offset.x, height * offset.y);
+    // The stencil sits in the triangle the brace leaves clear, and a falling
+    // brace clears the *other* one — so a negative mirrors it across the panel's
+    // centreline. A centred label has no triangle to keep out of and does not
+    // move.
+    const mirror = negative && labelPlacement === Crate.LABEL_PLACEMENT.STENCIL ? -1 : 1;
+    this._label.position.set(width * offset.x * mirror, height * offset.y);
     this.addChild(this._label);
 
     this.setLabel(label);
@@ -91,7 +124,7 @@ export class Crate extends Container {
       fontSize: Crate.LABEL_FONT_SIZE,
       fontWeight: 'bold',
       fontStyle: Crate.isSymbolic(label) ? 'italic' : 'normal',
-      fill: theme.line,
+      fill: this.ink,
     };
   }
 
@@ -116,7 +149,7 @@ export class Crate extends Container {
     const top = -h;
 
     const panel = new Graphics().rect(left, top, w, h).fill(theme.sheet);
-    panel.rect(left, top, w, h).stroke({ width: OUTLINE_WIDTH, color: theme.line, join: 'round' });
+    panel.rect(left, top, w, h).stroke({ width: OUTLINE_WIDTH, color: this.ink, join: 'round' });
     this.addChild(panel);
 
     const frame = new Graphics()
@@ -130,7 +163,7 @@ export class Crate extends Container {
       .lineTo(left + inset, 0)
       .moveTo(left + w - inset, top)
       .lineTo(left + w - inset, 0)
-      .stroke({ width: DETAIL_WIDTH, color: theme.line });
+      .stroke({ width: DETAIL_WIDTH, color: this.ink });
 
     this.addChild(frame);
     this._drawBrace(left, top, w, h);
@@ -149,14 +182,17 @@ export class Crate extends Container {
     const y2 = -inset;
 
     // Bottom-left to top-right: the one that makes a box read as a crate rather
-    // than a box, and the one the stencil has to stay clear of.
-    const brace = new Graphics().moveTo(x1, y2).lineTo(x2, y1);
+    // than a box, and the one the stencil has to stay clear of. **A negative
+    // falls instead** — the same lean `NegativeUnitTile` hatches at, said with
+    // the one diagonal a crate has. A cross draws both and so is unaffected.
+    const rising = !this.negative;
+    const brace = new Graphics().moveTo(x1, rising ? y2 : y1).lineTo(x2, rising ? y1 : y2);
 
-    if (this.brace === BRACE.CROSS) brace.moveTo(x1, y1).lineTo(x2, y2);
+    if (this.brace === BRACE.CROSS) brace.moveTo(x1, rising ? y1 : y2).lineTo(x2, rising ? y2 : y1);
 
     brace.stroke({
       width: this.brace === BRACE.CROSS ? CROSS_WIDTH : DETAIL_WIDTH,
-      color: theme.line,
+      color: this.ink,
       cap: 'round',
     });
 

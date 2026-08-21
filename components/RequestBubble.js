@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { Crate } from './units/Crate.js';
+import { NegativeUnitTile } from './units/NegativeUnitTile.js';
 import { UnitTile } from './units/UnitTile.js';
 import { VariableTile } from './units/VariableTile.js';
 import { theme } from '../theme.js';
@@ -13,6 +14,14 @@ import { theme } from '../theme.js';
 // the request needs no key of its own; and a request stated in the same parts
 // the run is made of is the collection model asserted before the player builds
 // anything: `▪ → ▪▪▪▪` is four ones, not the numeral four.
+//
+// **Both counts are signed**, the way the belt's are: a negative `units` is that
+// many `NegativeUnitTile`s and a negative `crates` is that many `Crate`s drawn
+// `negative`. So a request may now ask for — or hand over — something owed, which
+// it could not before: the loops ran from zero and a negative count simply drew
+// nothing. There is still no minus glyph in the row, and there should not be. A
+// request is stated in the carriers the run is made of, so `x − 2` is a crate and
+// two boxes that are owed, not an expression with an operator in it.
 //
 // Local origin is the **centre of the content**, so it takes a point and centres
 // on it.
@@ -95,18 +104,34 @@ export class RequestBubble extends Container {
 
   // Crates first, then units, so the row reads the way the expression is
   // written: the unknowns, then the ones. Same order Consist lays out in.
+  //
+  // **Both counts are signed**, and each is read the way `Consist.setContents`
+  // reads its own: the magnitude is how many boxes, the sign is which *kind* of
+  // box. A minus-one is a `NegativeUnitTile` and a minus-`x` is a `Crate` drawn
+  // `negative` — red, with its brace leaning the other way. There is no minus
+  // glyph anywhere in the row and there should not be: a request is stated in the
+  // carriers the run is made of, so `−2` is two boxes that are owed and not a two
+  // with a mark in front of it.
+  //
+  // A group is never *mixed* in sign, for the same reason a consist is not: the
+  // arithmetic is one signed count, and a row holding both would already have
+  // cancelled. `{ crates: -1, units: 3 }` is fine — the two counts are
+  // independent — but there is no way to write two crates and one owed crate,
+  // and nothing needs one.
   _layGroup({ crates = 0, units = 0 } = {}, face, startX, baseline) {
     let x = startX;
 
-    for (let i = 0; i < crates; i++) {
-      const crate = new Crate(face);
+    const negativeCrates = crates < 0;
+    for (let i = 0; i < Math.abs(crates); i++) {
+      const crate = new Crate({ ...face, negative: negativeCrates });
       crate.position.set(x + Crate.WIDTH / 2, baseline);
       this._content.addChild(crate);
       x += Crate.WIDTH;
     }
 
-    for (let i = 0; i < units; i++) {
-      const unit = new UnitTile(this._stage);
+    const Carrier = units < 0 ? NegativeUnitTile : UnitTile;
+    for (let i = 0; i < Math.abs(units); i++) {
+      const unit = new Carrier(this._stage);
       // Nothing in a bubble is draggable. The request is a statement, not a
       // supply of parts.
       unit.eventMode = 'none';
@@ -152,10 +177,16 @@ export class RequestBubble extends Container {
   }
 }
 
+// Magnitudes, not counts: a minus-one occupies exactly the room a one does, so a
+// signed count that measured negative would pull the row's own width backwards
+// and centre it off the point it was given.
 function measure({ crates = 0, units = 0 } = {}) {
+  const crateCount = Math.abs(crates);
+  const unitCount = Math.abs(units);
+
   return {
-    width: crates * Crate.WIDTH + units * UnitTile.SIZE,
-    height: Math.max(crates > 0 ? Crate.HEIGHT : 0, units > 0 ? UnitTile.SIZE : 0),
+    width: crateCount * Crate.WIDTH + unitCount * UnitTile.SIZE,
+    height: Math.max(crateCount > 0 ? Crate.HEIGHT : 0, unitCount > 0 ? UnitTile.SIZE : 0),
   };
 }
 

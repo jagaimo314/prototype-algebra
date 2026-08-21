@@ -5,7 +5,9 @@ import { Crate } from '../units/Crate.js';
 import { ConveyorBelt } from '../schematics/ConveyorBelt.js';
 import { Magazine } from './Magazine.js';
 import { MachineDrawing } from './MachineDrawing.js';
+import { PartBox } from '../units/PartBox.js';
 import { UnitTile } from '../units/UnitTile.js';
+import { VariableTile } from '../units/VariableTile.js';
 import { tween } from '../../utils/animate.js';
 
 // A paper "bubble" that pops up over a MachineTile to show that its
@@ -52,6 +54,34 @@ export class MachinationsWindow extends Container {
   // over the gauge. That relationship used to be a literal that happened to
   // hold, and raising the belt is exactly the change that would have broken it.
   static MAGAZINE = { right: 22, lift: 4, width: 26, pitch: 12 };
+
+  // **The sub-machine inside the bubble, and both of them are one drawing now.**
+  // `MultiplicationWindow`'s press and `DivisionWindow`'s gate are the same fixture with
+  // different work going on inside it: a body standing on the deck a third of the way
+  // along, an inlet and an outlet cut to a crate with a flange at each open end, material
+  // in at the left and finished work out of the right. They differ in what stands in the
+  // middle of the body and in what a firing *is*, and in nothing else — so the shell, the
+  // geometry and the out-layer are here, and each window brings its own `width`,
+  // `height` and contents.
+  //
+  // The parts kept from `MachineDrawing`: the stubs and their flanges, because those are
+  // what say material passes *through* a thing. The parts deliberately dropped: the
+  // hopper (neither fixture holds an operand), the plate (the body's interior is the
+  // readout's), the legs (it is plugged into the run) and the hatching (a hatched body
+  // behind a readout is two drawings arguing).
+  //
+  // `line` is **not** `MachineDrawing`'s weights: those are authored in NOMINAL units and
+  // come out three quarters of themselves once a machine is scaled to the run, where this
+  // is drawn at sheet scale. `outline` is the bubble's own border width, which is the hand
+  // the rest of this window is drawn in.
+  static FIXTURE = {
+    at: 1 / 3,
+    radius: 3,
+    stub: 13,
+    flangeInset: 2,
+    flangeOverhang: 4,
+    line: { outline: 2, detail: 1.2, hairline: 0.9 },
+  };
 
   // Defaults for the exit sequence; subclasses override the first two to tune
   // their own pacing, and `this.constructor` is what _emergeFromMachine reads.
@@ -153,6 +183,22 @@ export class MachinationsWindow extends Container {
     return cargo instanceof Crate;
   }
 
+  // **Which origin a thing hangs from, and it is not the same question as what kind it
+  // is.** A `Crate` stands on its bottom-centre; a `Tile` hangs from its top-left. So does
+  // a **`PartBox`** — but only the ones drawn as units, because `PartBox` deliberately
+  // keeps each kind's own origin so a part drops into a row exactly where the whole thing
+  // would. A part-crate is therefore bottom-centre and is *not* an `instanceof Crate`,
+  // which is a trap: asking `isCrate` alone gets its left edge, its rest position and its
+  // drop point all wrong at once, and gets them wrong by half a box in one axis and a
+  // whole box in the other.
+  //
+  // `widthOf` does not need this — `PartBox.unitSize` already reports a **whole** box's
+  // footprint for either kind, which is rule 1 of that class. It is only the two origins
+  // that have to be told apart.
+  static standsOnDeck(cargo) {
+    return this.isCrate(cargo) || cargo?.kind === PartBox.KIND.CRATE;
+  }
+
   static widthOf(cargo) {
     if (this.isRow(cargo)) return cargo.consistWidth;
     if (this.isCrate(cargo)) return Crate.WIDTH;
@@ -161,13 +207,13 @@ export class MachinationsWindow extends Container {
 
   static leftOf(cargo) {
     if (this.isRow(cargo)) return cargo.x - cargo.consistWidth / 2;
-    if (this.isCrate(cargo)) return cargo.x - Crate.WIDTH / 2;
+    if (this.standsOnDeck(cargo)) return cargo.x - this.widthOf(cargo) / 2;
     return cargo.x;
   }
 
   static xForLeft(cargo, left) {
     if (this.isRow(cargo)) return left + cargo.consistWidth / 2;
-    if (this.isCrate(cargo)) return left + Crate.WIDTH / 2;
+    if (this.standsOnDeck(cargo)) return left + this.widthOf(cargo) / 2;
     return left;
   }
 
@@ -177,12 +223,83 @@ export class MachinationsWindow extends Container {
     return MachinationsWindow.isRow(this.tileOnBelt);
   }
 
+  // ----------------------------------------------------------------- by section
+  //
+  // **What a sequence swallows, in the order it swallows it: one entry per kind,
+  // leading kind first.**
+  //
+  // A `Consist` is laid out crates first and units after, and every sequence in here
+  // feeds it *rightward*, so the units are the leading section and the crates follow. A
+  // single carrier is a section of one and needs no case of its own.
+  //
+  // **This is in the base because two windows now reach for it, and for the same
+  // reason.** The press goes through a row one kind at a time because a copy is a copy
+  // *of a section*; the gate does because `applyOperator` divides `crates` and `units`
+  // independently, so a drawing that measured the row whole would disagree with the
+  // arithmetic that grades it. Two operators, one shape — which is the test this file's
+  // other helpers were promoted on.
+  _sections() {
+    const cargo = this.tileOnBelt;
+    if (!cargo) return [];
+    if (!MachinationsWindow.isRow(cargo)) return [[cargo]];
+
+    const crates = [];
+    const units = [];
+    for (const member of cargo.members) {
+      (MachinationsWindow.isCrate(member) ? crates : units).push(member);
+    }
+
+    return [units, crates].filter((section) => section.length);
+  }
+
+  _sectionWidth(section) {
+    return section.reduce((total, member) => total + MachinationsWindow.widthOf(member), 0);
+  }
+
+  // **A box that matches one already on the belt.** For a tile this is
+  // `new tile.constructor(stage, { color, value, displayMode })`, and that polymorphism
+  // is the mechanic rather than a convenience: a value clones into values and a variable
+  // into variables, so `×3` on an unknown gives `3x` and `x ÷ 2` gives half a crate of
+  // the same unknown. Hardcoding a `UnitTile` here would break every input type but a
+  // plain unit.
+  //
+  // **A bare `Crate` has no such constructor.** It is not a `Tile` — no stage argument,
+  // no `unitSize` — and its face is not carried in a `value` the way a tile's is. So a
+  // crate copy is built the way the row built the original: through
+  // `VariableTile.cargoFace`, off the row's own label and display mode, which is the one
+  // place that decides how cargo states an unknown.
+  //
+  // In the base for the same reason `_sections` is: the press clones a section to copy
+  // it and the gate clones one to say what a measure of it came to, and neither wants a
+  // second answer to "make me one of these".
+  _cloneOf(member) {
+    if (MachinationsWindow.isCrate(member)) {
+      const row = MachinationsWindow.isRow(this.tileOnBelt) ? this.tileOnBelt : null;
+
+      return new Crate(
+        row
+          ? VariableTile.cargoFace(row.displayMode, row.label)
+          : VariableTile.cargoFace(VariableTile.DEFAULT_DISPLAY_MODE),
+      );
+    }
+
+    return new member.constructor(this._stage, {
+      color: member.color,
+      value: member.value,
+      // Carried for the same reason as `value`: a VariableTile draws itself two ways,
+      // and a copy that fell back to the default would come out of the machine stating
+      // itself differently from what went in. `undefined` for every other tile class,
+      // which is what they already expect.
+      displayMode: member.displayMode,
+    });
+  }
+
   // Standing on the belt's top edge, from each kind's own origin — a row's
   // origin *is* the deck and so is a crate's, where a tile's is its top-left
   // corner a tile-height above it. Shared by every sequence, which is why it is
   // here and not in each.
   _restY(cargo) {
-    if (MachinationsWindow.isRow(cargo) || MachinationsWindow.isCrate(cargo)) return this.conveyorBeltY;
+    if (MachinationsWindow.isRow(cargo) || MachinationsWindow.standsOnDeck(cargo)) return this.conveyorBeltY;
     return this.conveyorBeltY - cargo.unitSize;
   }
 
@@ -211,6 +328,132 @@ export class MachinationsWindow extends Container {
     this.addChild(belt);
 
     return belt;
+  }
+
+  // --------------------------------------------------------------- the fixture
+
+  // Every part of a sub-machine, derived from the deck line rather than written down.
+  //
+  // **Pure geometry, and it has to stay that way.** `MultiplicationWindow` overrides
+  // `_buildMagazine` to stand its gauge on the roof, and that runs from **this**
+  // constructor — before the subclass's own constructor body, and long before anything
+  // builds the fixture. Anything this read off a field of the subclass it would be
+  // reading before that field existed.
+  _fixtureBox({ width, height, at = MachinationsWindow.FIXTURE.at }) {
+    const { stub } = MachinationsWindow.FIXTURE;
+
+    const centreX = MachinationsWindow.WIDTH * at;
+    const left = centreX - width / 2;
+    const right = left + width;
+    const deck = this.conveyorBeltY;
+
+    // **The ports are cut to the cargo**, exactly the way `MachineDrawing.PORT_HEIGHT`
+    // is: a crate travels through this thing, so the opening is a crate tall. Its floor
+    // is the deck, because that is the line the cargo stands on — which puts the port on
+    // the crate's own centreline without either of them being stated.
+    return {
+      centreX,
+      left,
+      right,
+      top: deck - height,
+      bottom: deck,
+      portTop: deck - Crate.HEIGHT,
+      portBottom: deck,
+      // The two open ends, named the way `MachineDrawing` names them, because they are
+      // the same two facts: the only place material can go in, and the only place
+      // anything can come out.
+      mouthX: left - stub,
+      ejectX: right + stub,
+    };
+  }
+
+  // The clear field a readout stands in: inside the body's walls and clear of the port
+  // below it, so nothing in the middle lands on the throat the material is in.
+  _readoutBox(spec) {
+    const { windowInset, windowFloor } = spec;
+    const box = this._fixtureBox(spec);
+
+    const x = box.left + windowInset;
+    const y = box.top + windowInset;
+
+    return { x, y, width: box.right - windowInset - x, height: box.portTop - windowFloor - y };
+  }
+
+  // The shell: two stubs with a flange apiece, and the body over them.
+  //
+  // **The lower flange overhang crosses the deck**, because the port's floor *is* the
+  // deck. That is what a machine plugged into a run looks like — the same thing a
+  // `mounted` MachineTile does out on the board — rather than a fixture resting on top
+  // of a belt that is running underneath it.
+  //
+  // **Paper first and the outline after**, the order `MachineDrawing` builds a body in
+  // and for the same reason: the fill is load-bearing. It is what conceals the material
+  // once it is inside, and whatever is taking shape in there before the fixture lets go
+  // of it.
+  _buildFixtureBody(box) {
+    const { stub, radius, flangeInset, flangeOverhang, line } = MachinationsWindow.FIXTURE;
+    const paper = theme.sheet;
+    const ink = theme.line;
+
+    const shell = new Container();
+
+    const stubs = new Graphics()
+      .rect(box.mouthX, box.portTop, stub, Crate.HEIGHT)
+      .rect(box.right, box.portTop, stub, Crate.HEIGHT)
+      .fill(paper);
+    stubs
+      .rect(box.mouthX, box.portTop, stub, Crate.HEIGHT)
+      .rect(box.right, box.portTop, stub, Crate.HEIGHT);
+
+    for (const edge of [box.mouthX + flangeInset, box.ejectX - flangeInset]) {
+      stubs
+        .moveTo(edge, box.portTop - flangeOverhang)
+        .lineTo(edge, box.portBottom + flangeOverhang);
+    }
+
+    stubs.stroke({ width: line.detail, color: ink });
+    shell.addChild(stubs);
+
+    const width = box.right - box.left;
+    const height = box.bottom - box.top;
+
+    const body = new Graphics()
+      .roundRect(box.left, box.top, width, height, radius)
+      .fill(paper);
+    body
+      .roundRect(box.left, box.top, width, height, radius)
+      .stroke({ width: line.outline, color: ink, join: 'round' });
+    shell.addChild(body);
+
+    return shell;
+  }
+
+  // Where finished work lives: a layer that cannot draw anything left of the fixture's
+  // outlet, so a box wider than the fixture itself is hidden until it is given up rather
+  // than sticking out of the back of it.
+  //
+  // **Nested inside `beltLayer`** rather than beside it, so the bubble's own rounded mask
+  // still applies on the way out and a box clears at the bubble's edge exactly the way
+  // the material was cut at the mouth on the way in.
+  //
+  // The clip itself hangs off the **window**, not off `beltLayer` — a mask that is a
+  // child of a masked container is a mask being masked, and there is no reason to find
+  // out how that resolves. Same place a subclass's `_clipAtMouth` puts its own, and the
+  // two spaces are identical because `beltLayer` sits at the window's origin.
+  //
+  // Requires `beltLayer`, which is each subclass's to build — the base bubble has no
+  // masked layer of its own.
+  _buildOutLayer(ejectX) {
+    const out = new Container();
+    this.beltLayer.addChild(out);
+
+    const clip = new Graphics()
+      .rect(ejectX, 0, MachinationsWindow.WIDTH - ejectX, MachinationsWindow.HEIGHT)
+      .fill(0xffffff);
+    this.addChild(clip);
+    out.mask = clip;
+
+    return out;
   }
 
   _buildMagazine() {

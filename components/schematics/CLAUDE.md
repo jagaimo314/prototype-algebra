@@ -20,7 +20,6 @@ moved out of that one so it stays a map rather than a manual.
 | `Ledger` | the ruled record block |
 | `Wall`, `Tally` | the equals sign, and the scale behind it |
 | `Legend`, `VariableLegend` | what a carrier is worth, and what the unknown is worth |
-| `RequestNote` | a reminder of what was asked, pinned to the table's own corner |
 
 **Not in here, and the line is: a schematic element is drawn *on* the sheet; a
 carrier is drawn *standing on* one.**
@@ -43,6 +42,14 @@ carrier is drawn *standing on* one.**
   **about** the expression the rest of them make. `ParenthesisPylon` reaches in here
   for `ConveyorBelt` (the deck datum and the band underside) and `ParenthesisCard` for
   `MachineCard`'s stock; nothing here reaches back.
+- **`RequestNote`** (`../RequestNote.js`) — the note holding what was asked, pinned
+  to the table in the sheet's bottom-right corner. It **used to be in here** and is
+  not any more, for the reason `RequestBubble` is not in `../booth/`: the room lays
+  one on the desk too now, so filing it with the schematic would be filing it by
+  where it was first built. It was never a schematic element anyway — nothing on
+  the sheet reads it and nothing it draws touches the run; it is furniture on the
+  table, the same "tooling, not apparatus" register `RETURN` and the tray stand in.
+  What the scene does with it is under "What was asked" below.
 - **The room** (`../booth/`) — a different register altogether: flat blocked colour, not line art on paper. The
   `Docket` is the one line-art object in it, and it is a *miniature of this sheet*,
   which is what makes the lift into the schematic read as picking a drawing up.
@@ -52,9 +59,8 @@ carrier is drawn *standing on* one.**
 
 **Every import in here reaches out with `../` for a sibling component and `../../`
 for `theme.js` or a util.** Only `Sheet → Grid` and `Tally → Wall` stay local.
-`RequestNote → RequestBubble` is a second exception, and a different kind: `../`
-reaching not to a sibling but *up*, to a file at the top of `components/` — because
-`RequestBubble` is shared with `components/booth/` and belongs to neither folder.
+Nothing in here reaches *up* to the top of `components/` any more: `RequestNote`
+was the one file that did — for `RequestBubble` — and it has moved up there itself.
 
 ### The table and the paper
 
@@ -137,11 +143,14 @@ There is exactly one legal position on the sheet:
 
 ### What was asked
 
-- **`RequestNote`** (`RequestNote.js`) — a reminder of what the customer wants, pinned to the table in the sheet's bottom-right corner (`layout.js`'s `REQUEST_NOTE`, below the drawing area and clear of the machine tray at every tray width the request lists use). It is **furniture, not apparatus**: nothing on the sheet reads it and nothing it draws touches the run, the same "tooling, not part of the drawing" register `RETURN` and the tray stand in — only stated as a note stuck to the desk rather than a rectangle with a word on it. A slight rotation (`ROTATION`, about two degrees) is the whole of that: enough to read as *placed by hand*, not enough to fight the row it holds.
-  - **It draws by composing `RequestBubble`, built `bubble: false`** — the bare row, no rounded body and no tail, the same face `Monitor` puts on its screen. The paper square `RequestNote` draws behind it is the body the bare row would otherwise be missing.
-  - **It shrinks to fit and never grows**, the same rule `Monitor.fit()` follows and for the same reason: a two-box request blown up to fill the note would be a different drawing of the same thing. `setRequest` measures the built row's own bounds and scales down only as far as the paper's padding demands.
+- **`RequestNote`** (`../RequestNote.js`, and **no longer in this folder** — see above) — the note holding what the customer wants, pinned to the table in the sheet's bottom-right corner (`layout.js`'s `REQUEST_NOTE`, below the drawing area and clear of the machine tray at every tray width the request lists use). It is **furniture, not apparatus**: nothing on the sheet reads it and nothing it draws touches the run, the same "tooling, not part of the drawing" register `RETURN` and the tray stand in — only stated as a note stuck to the desk rather than a rectangle with a word on it. A slight rotation (`ROTATION`, about two degrees) is the whole of that: enough to read as *placed by hand*, not enough to fight the row it holds.
+  - **It is literally the same note the customer handed over.** `CounterScene` lays one on the desk, over the docket's bottom-right corner, and this one is pinned in the sheet's bottom-right corner — same class, same paper, same tilt, same heading. That is the point rather than a saving: the note the player was handed being there when the drawing comes up says "this is still what was asked", and two objects that merely looked alike would be one edit away from disagreeing.
+  - **The room's is drawn at half size** (`CounterScene.NOTE_SCALE`), this one at the authored 200 × 150. It is a scale on the container, never a second size on the class — one drawing and one set of proportions, the same object seen at two distances, which is the whole argument for there being one class of it.
+  - **It is headed `WORK ORDER:`**, the board's one *printing* exception to "almost no words" — see the root [`CLAUDE.md`](../../CLAUDE.md)'s design direction for the test that admits it and what it still refuses. Top-left at the padding inset, colon leading into the row beneath: a field label on a form, not a title, which is why it is not centred. The row is centred in what is left after the heading's own **measured** box plus `HEADING_GAP` — measured rather than assumed, so a font substitution moves the heading and the row follows it.
+  - **It draws by composing `RequestBubble`, built `bubble: false`** — the bare row, no rounded body and no tail. The paper square `RequestNote` draws behind it is the body the bare row would otherwise be missing, which is why the bubble's own body is dead code on both live paths.
+  - **It shrinks to fit and never grows.** A two-box request blown up to fill the note would be a different drawing of the same thing. `setRequest` measures the built row's own bounds and scales down only as far as the paper's padding *and the heading's band* demand. (The retired `Monitor.fit()` followed the same rule for the same reason, against a bezel rather than a margin.)
   - **Built once in the constructor and kept in step by `load`**, the way the lever and the legend are — not rebuilt from scratch per request. `load` hides it outright for a request with no `out`: the note is a reminder of what was *asked*, and `game.html`'s own default request asks nothing (see the root `CLAUDE.md`'s "Nobody is asking for anything" line), so there is nothing for it to say.
-  - **It inherits `RequestBubble`'s negative-unit gap.** `_layGroup`'s loop never runs for a negative `units` count, so a request whose `out` carries one — `AlgebraicExpressions.json`'s third entry, `{ crates: 2, units: -2 }` — draws the crates and silently drops the units rather than showing anything negative. Already true of the booth's own monitor, which draws the same request the same way; the note is a second place the gap shows rather than a new one.
+  - **The negative-unit gap is closed.** `RequestBubble`'s counts are both signed now, so `AlgebraicExpressions.json`'s third entry — `{ crates: 2, units: -2 }` — draws two crates and two minus-one boxes rather than the crates alone. A negative `crates` count draws `Crate`s in `theme.negative` with their brace leaning the other way; see [`../units/CLAUDE.md`](../units/CLAUDE.md).
 
 ## Known rough edges
 

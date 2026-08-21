@@ -59,6 +59,18 @@
 // coefficient here for the same reason there is none anywhere else — two crates
 // side by side already *are* `2x`.
 //
+// **Both counts are signed, and only one of the two signs is safe on `in`.** A
+// negative `units` is that many carriers worth minus one — the belt carries them
+// (`Consist` swaps in `NegativeUnitTile`s), the scale cancels them, and
+// `RequestBubble` draws them, so `in` and `out` may both use it freely. A negative
+// `crates` is that many unknowns **owed**, and it is drawn but not carried: the row
+// on the monitor's — now the note's — paper states it as `Crate`s in
+// `theme.negative` with their brace leaning the other way, and `valueOf` grades it
+// (`crates * worth`), but `Consist.setContents` builds an empty row for a negative
+// crate count and `Tally` has no idea what one weighs. **So write a negative
+// `crates` in `out` if a lesson wants it, and never in `in`** — a request handing
+// one over loads a belt with nothing on it. See the root `CLAUDE.md`'s rough edges.
+//
 // `displayMode` is written as a plain string rather than as
 // `VariableTile.DISPLAY.VISUAL`, because a JSON file can't import it and the
 // whole point is that this data carries no Pixi. The values are the two on
