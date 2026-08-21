@@ -1,7 +1,7 @@
 {
   "name": "prototype-algebra",
   "version": "1.0.0",
-  "description": "",
+  "description": "PixiJS algebra teaching prototype",
   "main": "index.js",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "keywords": [],
-  "author": "",
+  "author": "jagaimo314",
   "license": "ISC",
   "type": "module",
   "dependencies": {
