@@ -93,6 +93,11 @@ export class SchematicScene extends Container {
 
   static BRACKET_SPEND_MS = 260;
 
+  // How long a closed pair takes to dim once the expression it encloses has
+  // finished running — the pylons' own `RESOLVED_ALPHA`, arrived at rather than
+  // snapped to.
+  static BRACKET_RESOLVE_MS = 400;
+
   // A fold: the boxes leaving one machine, arriving at the next, and coming back
   // multiplied. Slower than a cell of travel because it is the part of the run
   // that has to be *read* — it is the whole of why the order came out the way it
@@ -797,7 +802,7 @@ export class SchematicScene extends Container {
   // That is the deck that turns while this machine takes its turn — the run it is
   // about to take its left-hand operand off. Everything downstream is holding
   // still, and everything upstream of the previous machine was dealt with by the
-  // previous machine. Between the mast and this, a turn of the run says both halves
+  // previous machine. Between the signal and this, a turn of the run says both halves
   // of what it means: the rings pick out *which* machine, and the moving belt picks
   // out *what it is about to take*.
   //
@@ -924,18 +929,23 @@ export class SchematicScene extends Container {
 
   // The way out, when there is somewhere to go back to.
   //
-  // **It is a labelled button on the table, not a control on the drawing.** A
-  // wordless control in the sheet's corner would read as part of the apparatus,
-  // which is what a board carrying no words is supposed to achieve — but it would
-  // also put a way of leaving *inside* the thing you are working on, in the corner
-  // the variable legend wants. Off the paper it says what it is: this one is
-  // tooling, and tooling is allowed a word.
+  // **It is a button on the table, not a control on the drawing.** A wordless
+  // control in the sheet's own corner would read as part of the apparatus, which
+  // is what a board carrying no words is supposed to achieve — but it would also
+  // put a way of leaving *inside* the thing you are working on, in a corner the
+  // variable legend already wants. Off the paper it says what it is by where it
+  // stands, which is what let it drop its own last word: a caret, not `RETURN`.
+  //
+  // **Top centre**, clear of the sheet on every side rather than boxed into the
+  // table at its right — `layout.js` opened the strip above the paper for
+  // exactly this. It still reads as tooling and not apparatus; only which side
+  // of the paper it stands clear on has changed.
   //
   // Added to the scene rather than the sheet, so it stays on the table and does
   // not travel with the paper the way the legend and the lever do.
   _buildReturn() {
     this.returnButton = new DebugButton({
-      label: 'RETURN',
+      caret: true,
       width: RETURN.width,
       height: RETURN.height,
     });
@@ -1283,9 +1293,22 @@ export class SchematicScene extends Container {
       // Picking a half up is what asks the board where its bracket may go. `Tile`
       // emits nothing on drag start — only on the drop — so the question is hung on
       // the pointer event, which fires after `Tile`'s own listener and so cannot
-      // disturb the grab offset it just measured.
-      half.on('pointerdown', () => this._showBracketCandidates(half.side));
-      half.on('tiledragend', this._onBracketDrop, this);
+      // disturb the grab offset it just measured. **The ghosts live only for the
+      // span of that drag**: a stage `pointermove` starts tracking which one the
+      // card is over the instant they're raised, and stops the instant `Tile` says
+      // the drag is over — so nothing on the paper is ever a candidate, highlighted
+      // or not, while nothing is actually being dragged.
+      const onHover = () => this._updateBracketHover(half);
+
+      half.on('pointerdown', () => {
+        this._showBracketCandidates(half.side);
+        this._stage.on('pointermove', onHover);
+      });
+
+      half.on('tiledragend', () => {
+        this._stage.off('pointermove', onHover);
+        this._onBracketDrop(half);
+      });
 
       this._bracketCards.push(half);
     }
@@ -1426,6 +1449,17 @@ export class SchematicScene extends Container {
     return best;
   }
 
+  // **Hover asks the same question the drop does, on every move instead of once at
+  // the end.** Whichever ghost is nearest is the one the card would actually land
+  // on if released right now, so that is the one that brightens — the highlight
+  // never promises an edge the drop itself would refuse.
+  _updateBracketHover(card) {
+    const nearest = this._nearestGhost(card);
+    for (const ghost of this._ghosts) {
+      ghost.hovered = ghost === nearest;
+    }
+  }
+
   // **One handler for both halves**, because the gesture is the same twice: drop a
   // half on a ghost of its own side. What differs is only which door of the span it
   // goes through, and the guards in `_showBracketCandidates` mean a half can never
@@ -1454,16 +1488,15 @@ export class SchematicScene extends Container {
     if (opening) {
       this.span.open(edge);
 
-      // The run now carries an unbalanced expression, so the board asks for the
-      // other half rather than waiting to be asked — and the half that answers it
-      // wakes up on the table at the same moment.
+      // The run now carries an unbalanced expression, so the board wakes the other
+      // half up rather than leaving it dead — but its ghosts stay off the paper
+      // until it is actually picked up, the same as the half that just landed.
       const closer = this._bracketCards.find((half) => half.side === 'right');
       if (closer) {
         closer.eventMode = 'static';
         closer.cursor = 'grab';
       }
 
-      this._showBracketCandidates('right');
       return;
     }
 
@@ -1533,8 +1566,8 @@ export class SchematicScene extends Container {
 
     station.machine = null;
 
-    // The mast is a child of the tile, so it would travel with the machine and
-    // still be pointing at a cell it no longer stands in. It is rebuilt by the
+    // The signal is a child of the tile, so it would travel with the machine and
+    // still be marking a cell it no longer stands in. It is rebuilt by the
     // next `_placeInCell`, so this is the only place it has to go.
     station.signal?.removeFromParent();
     station.signal?.destroy({ children: true });
@@ -1706,14 +1739,44 @@ export class SchematicScene extends Container {
         depth: bracketDepth(station.cell, bracket, CRATE_CELL),
       }));
 
+    // **The arc says the bracket has priority, and only while it is being spent.**
+    // `bracketActive` flips on the moment `nextOperation` first chooses a step
+    // inside it — a fold reaching in or a machine standing in it — and off once
+    // every link at depth 1 is spent, which is the one condition that can only
+    // become true from inside a live drive. `bracketResolved` guards the fade so
+    // it fires exactly once.
+    let bracketActive = false;
+    let bracketResolved = false;
+
     let step;
     while ((step = nextOperation(chain))) {
       await pause(SchematicScene.DWELL_MS);
+
+      if (bracket && !bracketActive) {
+        const activeLink = step.kind === 'fold' ? step.target : step.machine;
+        if (activeLink.depth > 0) {
+          this.span.active = true;
+          bracketActive = true;
+        }
+      }
 
       if (step.kind === 'fold') await this._fold(step.target, step.source);
       else await this._applyToConsist(step.machine);
 
       await pause(SchematicScene.DWELL_MS);
+
+      // **Resolved, not just spent.** The bracket's own job was priority — running
+      // its contents before anything outside them — and that job ends the instant
+      // nothing inside it is left unspent. The pair dims rather than fading out:
+      // it is still standing apparatus, the way a spent machine still is.
+      if (bracketActive && !bracketResolved && chain.every((link) => link.depth === 0 || link.spent)) {
+        bracketResolved = true;
+        this.span.active = false;
+
+        for (const pylon of this.span.pylons) {
+          tween(pylon, { alpha: ParenthesisPylon.RESOLVED_ALPHA }, SchematicScene.BRACKET_RESOLVE_MS);
+        }
+      }
     }
 
     // Out the far end, whatever happened on the way — and through the wall, if
@@ -1780,9 +1843,9 @@ export class SchematicScene extends Container {
   // The row does not sail across the machine's face. It goes *in*, and before it
   // does, the machine says it is the one about to take it:
   //
-  //   1. the mast comes up, and sends three pulses — *my turn*
+  //   1. the signal lights, and sends three pulses — *my turn*
   //   2. the feeding deck starts, the row comes up to the inlet and goes through
-  //      it, and the mast stands down — all on the same beat
+  //      it, and the signal goes dark — all on the same beat
   //   3. once the whole row is inside, the hopper drains down after it
   //   4. the window plays, if there is one
   //   5. what the machine made of it comes back out of the outlet
@@ -1811,8 +1874,8 @@ export class SchematicScene extends Container {
 
     // 2 — the work. Three things start together and that is what says they are one
     // event: the stretch feeding this machine starts running, the row travels up
-    // to the pipe and through it, and the mast stands down over the top of it. The
-    // mast is much the shortest of the three, which is right — it is the claim,
+    // to the pipe and through it, and the signal goes dark over the top of it. The
+    // signal is much the shortest of the three, which is right — it is the claim,
     // not the work.
     //
     // The approach and the feed are two moves rather than one: arriving at a
@@ -1874,7 +1937,7 @@ export class SchematicScene extends Container {
     return { cell: this.cells };
   }
 
-  // **The claim, made into a still drawing.** The mast comes up and sends its three
+  // **The claim, made into a still drawing.** The signal lights and sends its three
   // pulses, and nothing else on the board moves while it does — which is the whole
   // point, because precedence is decided before any cargo travels.
   //
@@ -1891,7 +1954,7 @@ export class SchematicScene extends Container {
   }
 
   // Up to the pipe, then through it — the row's half of step 2, pulled out so it
-  // can be started on the same beat as the deck and the mast without an inline
+  // can be started on the same beat as the deck and the signal without an inline
   // async function in the middle of the sequence.
   async _bringInTo(inletX) {
     await this._slideConsistTo(inletX - this.consist.consistWidth / 2);
@@ -2325,8 +2388,8 @@ export class SchematicScene extends Container {
     // is being reached into.
     await this._announce(source.station);
 
-    // 1 — the work begins. The deck between them starts running, the mast stands
-    // down, and the boxes go down the hopper, all on the same beat — the same three
+    // 1 — the work begins. The deck between them starts running, the signal goes
+    // dark, and the boxes go down the hopper, all on the same beat — the same three
     // things step 2 of a consist's turn starts together, for the same reason.
     //
     // The hopper leg plays **only if there is anything standing in the throat.** A

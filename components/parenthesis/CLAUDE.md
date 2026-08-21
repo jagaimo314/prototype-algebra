@@ -42,9 +42,30 @@ standing between it and the `+`, so the `+` runs first and hands its result on.
 Everything about the drawing follows from that reading — which is why the mark grew
 from a stroke under the belt into a thing tall enough to be genuinely in the way.
 
-**Nothing computes yet.** A closed span records the two edges it stands on and
-`utils/precedence.js` does not know brackets exist, so a placed bracket is currently a
-lie about what the run will do. See the rough edges.
+**It computes now.** A closed span records the two edges it stands on
+(`SchematicScene.bracket`, in cell boundaries), `utils/precedence.js` reads that as a
+`depth` on every machine inside it, and `nextOperation` ranks depth before precedence
+— so `(1 + 3) × 2` really does add before it multiplies. What is still a lie: a
+bracket that does not enclose the leading operand is ignored rather than honoured, so
+`x × (3 + 2)` is read as `3x + 2` and not `5x`. See `precedence.js`'s own header and
+the rough edges.
+
+**The drive says so on the drawing, not only in the arithmetic.** The moment
+`nextOperation` first chooses a step inside the bracket, the arc between the two
+towers goes live — `span.active = true`, the same flag a placed pair has always
+carried idle — and it stands down the instant everything inside is spent, at which
+point the pair dims to `ParenthesisPylon.RESOLVED_ALPHA`. Both are `runDrive`'s own
+bookkeeping (`bracketActive` / `bracketResolved`), not the span's: the span only ever
+answers "is my job showing right now", never "when should it be".
+
+**And it is wired into `SchematicScene` now, not only `test/parenthesis.html`** —
+`_buildBracketCards`, `_showBracketCandidates`, `_onBracketDrop` and the `bracket`
+getter are all there, and the harness has gone back to being a bench for the
+placement gesture on its own. One worry that came with folding it in turned out to
+be free: `_bracketBoundaries()` reads *offered* stations rather than the live
+segments `_rebuildSegments` redraws on every placement, so the legal joins are the
+same before a machine is placed as after and a closed span never finds its boundary
+moved out from under it.
 
 ## The four, in the order they happen
 
@@ -142,7 +163,10 @@ caller centring one on a card never has to know which mode it asked for.
 
 ### The three states
 
-- **placed** — the default. Full size, filled, standing on the deck.
+- **placed** — the default. Full size, filled, standing on the deck. Its own alpha
+  goes to `RESOLVED_ALPHA` once a run has finished spending the bracket — see "It
+  computes now" above — the same reading `MachineTile.spend` gives a machine that has
+  run: dimmer, not gone, because it is still standing apparatus.
 - **`compact`** — the card's version. Cuts exactly the two heights that are *about the
   run*: the column, which exists to reach a deck that isn't there
   (`COMPACT.columnHeight` 5), and the neck, the stand-off that gives the tower its
@@ -166,16 +190,27 @@ caller centring one on a card never has to know which mode it asked for.
     marks. `reach` clears the widest part of the tower (the footing and the primary's
     last turn, both 26 across) by 8.
 - **`ghost`** — the tower as a **dropzone**. Same geometry, same size, stroked and not
-  filled, at `GHOST_ALPHA`. It is `Dropzone`'s own idiom — an unoccupied station is an
-  outline of what fits — applied to the drawing that will occupy it.
+  filled, at `GHOST_ALPHA` (0.2), rising to `GHOST_HOVER_ALPHA` (0.7) while the card in
+  hand is over it. It is `Dropzone`'s own idiom — an unoccupied station is an outline of
+  what fits — applied to the drawing that will occupy it.
   - **The fills are what go.** Every solid part carries `theme.sheet` so a placed pylon
     occludes what it stands in front of; a ghost must not occlude anything, because it
     is a statement about the paper rather than an object on it. `_fill()` is the one
     place that decides, so no drawing method has to ask twice.
   - **The alpha is on the container**, one assignment, rather than threaded through
-    every stroke.
+    every stroke — `hovered`'s setter is the second assignment, toggling between the
+    same two constants, and a no-op on anything that isn't a ghost.
   - Everything else — the broken rail, the winding, the flare — is drawn exactly as it
     will be, which is the whole point of showing it.
+  - **A ghost exists only for the span of a drag.** It is built on the dragged half's
+    own `pointerdown` and destroyed on its `tiledragend`, whichever card raised it —
+    there is no state in which one is standing on the paper with nothing being
+    dragged. `hovered` is decided the same way the drop itself is: the nearest ghost
+    to the card's own centre, in range on both axes, recomputed on every
+    `pointermove` a stage listener forwards for exactly as long as the drag lasts.
+    The ghost still has **no `hitArea` of its own** — hover is a fact about the card's
+    position, not about the pointer being over the tower's outline, so nothing here
+    contradicts "indicators only, never clicked".
 
 `_measure()` holds every line of every layout in one place and `_draw` reads the
 result, so nothing in the drawing code knows which state it got.
@@ -327,22 +362,15 @@ Deliberate prototype-stage gaps, listed so they are not mistaken for bugs to fix
 incidentally. The whole-board ones are in the root [`CLAUDE.md`](../../CLAUDE.md) and
 the run's in [`../schematics/CLAUDE.md`](../schematics/CLAUDE.md).
 
-- **A parenthesis is a drawing and nothing more.** `ParenthesisSpan` records which
-  edges it stands on and **nothing asks**: `utils/precedence.js` does not know brackets
-  exist, so `(1 + 3) × 2` still runs as 7. Making a bracketed stretch resolve before
-  anything outside it, whatever the operators, is the next step and it is arithmetic
-  rather than drawing. Until then a placed bracket is a lie about what the run will do.
-- **None of it is in `SchematicScene`.** It lives on `test/parenthesis.html`, which
-  composes the run directly the way `test/inverse.js` does. What has to fold back in is
-  the placement flow — a tray slot for the card's two halves, the ghosts, and the
-  two-step gesture. **The anchor set is not fixed once machines can move**: the scene
-  rebuilds its segments on every placement (`_rebuildSegments`), so dropping a machine
-  into an open cell splits one part into three and creates two new joins, and lifting
-  it back out merges them away. A span standing on a join that no longer exists is the
-  case, and a placed span holds its towers at fixed coordinates, so this is a real move
-  rather than a bookkeeping one. `edge.boundary` — the cell index, which survives a
-  rebuild where a pixel coordinate might not — is why an edge descriptor records more
-  than an `x`.
+- **A bracket only raises what it encloses, not what it excludes.** `nextOperation`
+  ranks a machine's `depth` before its precedence, so `(1 + 3) × 2` genuinely adds
+  before it multiplies. But a bracket is only honoured when it opens at the leading
+  operand's own cell (`bracketDepth`'s `from !== leadingCell` guard, kept so the
+  consist never has to travel backwards to reach a deeper machine) — so `x × (3 + 2)`
+  is still read as `3x + 2`, not `5x`, because the bracket standing after the `×`
+  is silently ignored. Reading a bracket that does not contain the consist as
+  something to resolve *between the operands*, the way a fold already is, is the
+  next step and it is arithmetic rather than drawing.
 - **A pylon stands in the lane the cargo travels, which is the point and is
   unresolved.** Its column runs from the port stubs to below the belt, straight through
   the band a crate occupies, because a barrier cargo could pass under would not be one.
@@ -360,9 +388,10 @@ the run's in [`../schematics/CLAUDE.md`](../schematics/CLAUDE.md).
   statement that one bracket is outstanding, so the gap is only that the drawing does
   not repeat it where the work is happening.
 - **The closing half is inert until the opening one is down, and nothing says so.**
-  `test/parenthesis.js` sets `eventMode = 'none'` on the right half and wakes it when
-  the span opens, because a bracket that closes before it opens is not one — but the
-  half is drawn identically either way, so the only feedback is that it does not lift.
+  Both `test/parenthesis.js` and `SchematicScene._buildBracketCards` set
+  `eventMode = 'none'` on the right half and wake it when the span opens, because a
+  bracket that closes before it opens is not one — but the half is drawn identically
+  either way, so the only feedback is that it does not lift.
   This is exactly the gap `DriveLever.enabled` has, and the answer is probably the same
   one: a drawn state rather than a dimmed one. The alternative worth weighing is
   removing the order altogether and letting either half go first, which would make

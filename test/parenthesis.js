@@ -375,9 +375,21 @@ function buildCards() {
     // Picking a half up is what asks the board where its bracket may go. `Tile` emits
     // nothing on drag start — it only announces the drop — so the question is hung on
     // the pointer event itself, which fires after `Tile`'s own listener and so cannot
-    // disturb the grab offset.
-    half.on('pointerdown', () => showCandidates(half.side));
-    half.on('tiledragend', onCardDrop);
+    // disturb the grab offset. The ghosts live only between here and the drop: a stage
+    // listener starts tracking hover the moment they're raised and stops the moment
+    // `tiledragend` fires, so a candidate is never left standing — or highlighted — once
+    // the card isn't being dragged any more.
+    const onHover = () => updateHover(half);
+
+    half.on('pointerdown', () => {
+      showCandidates(half.side);
+      app.stage.on('pointermove', onHover);
+    });
+
+    half.on('tiledragend', () => {
+      app.stage.off('pointermove', onHover);
+      onCardDrop(half);
+    });
   }
 
   // **The right half goes down first**, so the left's stock covers the seam rather
@@ -480,6 +492,17 @@ function nearestCandidate(card) {
   return best;
 }
 
+// **Hover is the same test as the drop, just asked on every move instead of once
+// at the end.** The candidate a card would land on if released right now is the
+// one that brightens; nothing else changes, because a ghost has nothing to say
+// beyond which edge is on offer and which one is closest.
+function updateHover(card) {
+  const nearest = nearestCandidate(card);
+  for (const ghost of state.candidates) {
+    ghost.hovered = ghost === nearest;
+  }
+}
+
 // **One handler for both halves**, because the gesture is the same twice: drop a half
 // on a candidate of its own side. What differs is only which door of the span it goes
 // through, and the guards in `showCandidates` mean a half can never be holding
@@ -511,12 +534,12 @@ function onCardDrop(card) {
   if (opening) {
     state.span.open(edge);
 
-    // **The prompt.** The run now carries an unbalanced expression, so the board asks
-    // for the other half rather than waiting to be asked — and the half that answers
-    // it wakes up on the table at the same moment.
+    // **The prompt.** The run now carries an unbalanced expression, so the board wakes
+    // the other half up rather than leaving it dead — but it stays a picture on the
+    // table until it is actually picked up: its own `pointerdown` is what raises its
+    // ghosts, the same as the half that just landed.
     state.cards.right.eventMode = 'static';
     state.cards.right.cursor = 'grab';
-    showCandidates('right');
     return;
   }
 

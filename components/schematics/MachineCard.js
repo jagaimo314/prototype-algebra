@@ -10,8 +10,13 @@ import { theme } from '../../theme.js';
 // while it is still a card in your hand. See `MachineFunction.INVERSE` for what turning it
 // over means, and `test/inverse.html` for why the board needs it.
 export class MachineCard extends Container {
-  static WIDTH = 168;
-  static HEIGHT = 168;
+  // **Kept equal to `layout.js`'s `CARD.width`/`CARD.height` by hand, not by
+  // import** — the two are already read together everywhere a card is actually
+  // built (`new MachineCard({ width: CARD.width, height: CARD.height })`), so
+  // these only serve as this class's own no-argument default and as the stock
+  // `ParenthesisCard.WIDTH`/`HEIGHT` read off directly. Move one, move both.
+  static WIDTH = 158;
+  static HEIGHT = 158;
   static CORNER_RADIUS = 2;
   static SHADOW_OFFSET = 3;
   static SHADOW_ALPHA = 0.3;

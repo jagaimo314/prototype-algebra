@@ -2,14 +2,15 @@ import { Container, Graphics, Text } from 'pixi.js';
 import { textResolution } from '../utils/resolution.js';
 import { theme } from '../theme.js';
 
-// A plain labelled button, for controls that are **not part of the game**.
+// A plain button, for controls that are **not part of the game**.
 //
 // The board carries no words: the drive is a lever, a station is a dashed
 // outline, a verdict is a colour. That rule is worth keeping, and the way to
 // keep it while still having a way out of the schematic is to put the exit
 // somewhere the drawing is not — on the table, off the paper — and to make it
-// look like exactly what it is. A rectangle with a word in it reads as tooling
-// rather than as apparatus, which is the honest signal.
+// look like exactly what it is. A rectangle reads as tooling rather than as
+// apparatus, which is the honest signal, whether what's on it is a word or a
+// wordless mark.
 //
 // It takes its colours from the palette like everything else. "Debug" is about
 // the *shape* being outside the drawing's language, not about being allowed to
@@ -29,7 +30,16 @@ export class DebugButton extends Container {
 
   static HOVER_ALPHA = 0.14;
 
-  constructor({ label, width = DebugButton.WIDTH, height = DebugButton.HEIGHT } = {}) {
+  // **The caret, `label`'s wordless alternative.** A single `^` stroke, stretched
+  // to span most of the button rather than sitting small in the middle of it —
+  // the button is still a shape that reads as tooling by where it stands and
+  // what it's drawn on, so the mark on it can be as plain as the lever's arm or
+  // a station's dashes. `INSET_RATIO` is how far each foot stands in from its
+  // own edge and `RISE_RATIO` is how far the peak stands above them, both read
+  // off the button's own box so the mark holds its proportions at any size.
+  static CARET = { insetRatio: 0.22, riseRatio: 0.22, width: 2.2 };
+
+  constructor({ label, caret = false, width = DebugButton.WIDTH, height = DebugButton.HEIGHT } = {}) {
     super();
 
     this.buttonWidth = width;
@@ -47,6 +57,17 @@ export class DebugButton extends Container {
     this._hover.alpha = 0;
     this.addChild(this._hover);
 
+    this.addChild(caret ? this._buildCaret(width, height) : this._buildLabel(label, width, height));
+
+    this.eventMode = 'static';
+    this.cursor = 'pointer';
+
+    this.on('pointerover', () => { this._hover.alpha = DebugButton.HOVER_ALPHA; });
+    this.on('pointerout', () => { this._hover.alpha = 0; });
+    this.on('pointertap', () => this.emit('pressed', this));
+  }
+
+  _buildLabel(label, width, height) {
     const text = new Text({
       text: label,
       style: {
@@ -60,13 +81,24 @@ export class DebugButton extends Container {
     });
     text.anchor.set(0.5);
     text.position.set(width / 2, height / 2);
-    this.addChild(text);
+    return text;
+  }
 
-    this.eventMode = 'static';
-    this.cursor = 'pointer';
+  // One stroke, foot to peak to foot — the same "one bracket, one line" idiom
+  // `ParenthesisPylon._drawBracket` uses, because a caret drawn as three
+  // segments would read as three marks rather than one.
+  _buildCaret(width, height) {
+    const { insetRatio, riseRatio, width: strokeWidth } = DebugButton.CARET;
 
-    this.on('pointerover', () => { this._hover.alpha = DebugButton.HOVER_ALPHA; });
-    this.on('pointerout', () => { this._hover.alpha = 0; });
-    this.on('pointertap', () => this.emit('pressed', this));
+    const inset = width * insetRatio;
+    const rise = height * riseRatio;
+    const footY = height / 2 + rise / 2;
+    const peakY = height / 2 - rise / 2;
+
+    return new Graphics()
+      .moveTo(inset, footY)
+      .lineTo(width / 2, peakY)
+      .lineTo(width - inset, footY)
+      .stroke({ width: strokeWidth, color: theme.line, cap: 'round', join: 'round' });
   }
 }

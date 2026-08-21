@@ -83,6 +83,13 @@ export class ParenthesisSpan extends Container {
     return this.left !== null && this.right !== null;
   }
 
+  // Both towers, whichever are standing — so a caller fading the pair once the
+  // expression inside them has resolved has one thing to iterate rather than two
+  // nullable fields to check.
+  get pylons() {
+    return [this.left, this.right].filter(Boolean);
+  }
+
   // **Whether this bracket is doing its job right now**, forwarded to the link's arc.
   // A no-op while the pair is still open: there is nothing to arc between.
   get active() {

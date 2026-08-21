@@ -104,7 +104,7 @@ export class ParenthesisLink extends Container {
       bolt.lineTo(from + step * i, y + swing);
     }
     bolt.stroke({
-      width: MachineDrawing.DETAIL_WIDTH,
+      width: MachineDrawing.HAIRLINE_WIDTH,
       color: theme.line,
       cap: 'round',
       join: 'round',

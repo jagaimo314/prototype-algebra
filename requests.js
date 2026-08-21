@@ -113,82 +113,6 @@
 // opening load, so the empty board loses on its own and the flag would only be
 // saying something the arithmetic already says.
 export const REQUESTS = [
-  // **The bracket.** `(x + 3) × 2` with the unknown worth two, so the customer gets
-  // ten. It is first **for testing** — it is the newest mechanism on the board and
-  // this is the fastest way to reach it — and it is emphatically not where it
-  // belongs in a learning order: it asks for two machines, an order, a bracket and a
-  // resolve at once, which is four lessons the rest of this list introduces one at a
-  // time. Move it back to the end when the mechanism is settled, and take
-  // `showTutorial` with it — that flag belongs to whichever request is first.
-  //
-  // **This is the request the parenthesis exists for.** Without a bracket the run
-  // does what it has always done: the `×2` reaches back over the `+3`, folds its
-  // operand into `+6`, and the answer is `x + 6` — **eight**, not ten. The board is
-  // not wrong to do that; `x + 3 × 2` *is* eight. What the player has never been able
-  // to write is the other expression, and the bracket is the whole of it.
-  //
-  // Every way the tray can be used, so the answer is unique rather than asserted
-  // (the unknown is worth two throughout):
-  //
-  //   `+3 ×2` no bracket        `x + 6`   → 8
-  //   `×2 +3` no bracket        `2x + 3`  → 7
-  //   `+3 ×2` bracketing both   `x + 6`   → 8   (the fold happens inside the bracket)
-  //   `×2 +3` bracketing the `×` `2x + 3`  → 7
-  //   **`+3 ×2` bracketing the `+`  `2x + 6`  → 10**
-  //
-  // **The bracket has to open at the run's own left end**, which is the only place
-  // it may open on a board whose consist stands in the first cell — see
-  // `utils/precedence.js`, where a bracket that does not enclose the leading operand
-  // is deliberately not read. So the choice the player actually makes is *where to
-  // close it*, and closing it after the `+3` rather than after the `×2` is the whole
-  // question.
-  //
-  // **It plots**, and it is the request `plot` was built on. The answer is `2x + 6`,
-  // which is two crates and six ones and reads as nothing in particular until the
-  // unknown is spent — so this run has to *state a number* one way or another. The
-  // wall states it by weighing: every crate opens into the two the legend claims and
-  // ten boxes stand on the plate. The plane states it as a **place**: the unknown is
-  // worth two, so two went in, ten came out, and the mark lands at `(2, 10)` — one
-  // point of the relationship these two machines are.
-  //
-  // **The discharge is unchanged and is the whole mechanism.** Six ones cross the
-  // bore, then each crate opens at the mouth into the two the legend claims and sends
-  // them over as well — ten boxes in all, each one raising the mark by one before it
-  // goes. So the answer is not announced at the end; it is **counted out**, and the
-  // mark ends at `(2, 10)` having climbed there a box at a time.
-  //
-  // **Every wrong arrangement ends somewhere else on the same line** — 8 for `+3 ×2`
-  // unbracketed, 7 for `×2 +3` — which is the argument for plotting this one rather
-  // than weighing it: on a scale a wrong answer is a smaller pile, and on a plane it
-  // is a different place.
-  //
-  // **`resolve` stays true, and `plot` needs it to be.** The boxes crossing the bore
-  // are what raise the mark, so this request discharges exactly as it always did —
-  // and it is also what keeps the `VariableLegend` on the sheet, which with the
-  // readout gone is the only thing left saying that the unknown is worth two. That
-  // claim is the x the mark stands at.
-  //
-  // **Two stations, three things to place.** The third cell stays plain conveyor,
-  // which is also where the closing bracket has room to stand if the player puts it
-  // at the wrong join and wants to see what that does.
-  {
-    label: 'x',
-    displayMode: 'visual',
-    worth: 2,
-    stations: 2,
-    resolve: true,
-    plot: true,
-    machinations: false,
-    showTutorial: true,
-    in: { crates: 1, units: 0 },
-    out: { crates: 0, units: 10 },
-    tray: [
-      { operator: '+', number: 3 },
-      { operator: '×', number: 2 },
-      { parenthesis: true },
-    ],
-  },
-
   // **Which operator?** One unit in, three back, one cell to fill, and two cards
   // carrying the *same number* — so the question is purely which operation that
   // number is attached to. `+2` gives 3 and `×2` gives 2, and the belt shows you
@@ -206,6 +130,7 @@ export const REQUESTS = [
     stations: 1,
     resolve: false,
     machinations: true,
+    showTutorial: true,
     in: { crates: 0, units: 1 },
     out: { crates: 0, units: 3 },
     tray: [
@@ -338,6 +263,81 @@ export const REQUESTS = [
       { operator: '×', number: 2 },
       { operator: '−', number: 2 },
       { operator: '+', number: 3 },
+    ],
+  },
+
+  // **The bracket, and the capstone.** `(x + 3) × 2` with the unknown worth two, so
+  // the customer gets ten. It asks for two machines, an order, a bracket and a
+  // resolve all at once — four lessons the rest of this list introduces one at a
+  // time — which is exactly why it belongs last rather than first. It was briefly
+  // the opening request instead, for testing: the bracket was the newest mechanism
+  // on the board and that was the fastest way to reach it. `showTutorial` moved
+  // with it back then and stays with request 1 now that this is no longer it.
+  //
+  // **This is the request the parenthesis exists for.** Without a bracket the run
+  // does what it has always done: the `×2` reaches back over the `+3`, folds its
+  // operand into `+6`, and the answer is `x + 6` — **eight**, not ten. The board is
+  // not wrong to do that; `x + 3 × 2` *is* eight. What the player has never been able
+  // to write is the other expression, and the bracket is the whole of it.
+  //
+  // Every way the tray can be used, so the answer is unique rather than asserted
+  // (the unknown is worth two throughout):
+  //
+  //   `+3 ×2` no bracket        `x + 6`   → 8
+  //   `×2 +3` no bracket        `2x + 3`  → 7
+  //   `+3 ×2` bracketing both   `x + 6`   → 8   (the fold happens inside the bracket)
+  //   `×2 +3` bracketing the `×` `2x + 3`  → 7
+  //   **`+3 ×2` bracketing the `+`  `2x + 6`  → 10**
+  //
+  // **The bracket has to open at the run's own left end**, which is the only place
+  // it may open on a board whose consist stands in the first cell — see
+  // `utils/precedence.js`, where a bracket that does not enclose the leading operand
+  // is deliberately not read. So the choice the player actually makes is *where to
+  // close it*, and closing it after the `+3` rather than after the `×2` is the whole
+  // question.
+  //
+  // **It plots**, and it is the request `plot` was built on. The answer is `2x + 6`,
+  // which is two crates and six ones and reads as nothing in particular until the
+  // unknown is spent — so this run has to *state a number* one way or another. The
+  // wall states it by weighing: every crate opens into the two the legend claims and
+  // ten boxes stand on the plate. The plane states it as a **place**: the unknown is
+  // worth two, so two went in, ten came out, and the mark lands at `(2, 10)` — one
+  // point of the relationship these two machines are.
+  //
+  // **The discharge is unchanged and is the whole mechanism.** Six ones cross the
+  // bore, then each crate opens at the mouth into the two the legend claims and sends
+  // them over as well — ten boxes in all, each one raising the mark by one before it
+  // goes. So the answer is not announced at the end; it is **counted out**, and the
+  // mark ends at `(2, 10)` having climbed there a box at a time.
+  //
+  // **Every wrong arrangement ends somewhere else on the same line** — 8 for `+3 ×2`
+  // unbracketed, 7 for `×2 +3` — which is the argument for plotting this one rather
+  // than weighing it: on a scale a wrong answer is a smaller pile, and on a plane it
+  // is a different place.
+  //
+  // **`resolve` stays true, and `plot` needs it to be.** The boxes crossing the bore
+  // are what raise the mark, so this request discharges exactly as it always did —
+  // and it is also what keeps the `VariableLegend` on the sheet, which with the
+  // readout gone is the only thing left saying that the unknown is worth two. That
+  // claim is the x the mark stands at.
+  //
+  // **Two stations, three things to place.** The third cell stays plain conveyor,
+  // which is also where the closing bracket has room to stand if the player puts it
+  // at the wrong join and wants to see what that does.
+  {
+    label: 'x',
+    displayMode: 'visual',
+    worth: 2,
+    stations: 2,
+    resolve: true,
+    plot: true,
+    machinations: false,
+    in: { crates: 1, units: 0 },
+    out: { crates: 0, units: 10 },
+    tray: [
+      { operator: '+', number: 3 },
+      { operator: '×', number: 2 },
+      { parenthesis: true },
     ],
   },
 ];

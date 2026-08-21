@@ -20,7 +20,7 @@ export const GRID_UNIT_SIZE = 32;
 // carries its legend above the drawing.
 //
 // height = topMargin + rows * GRID_UNIT_SIZE + margin, so the drawing area
-// works out to 928 x 416 — 29 x 13 cells.
+// works out to 1024 x 416 — 32 x 13 cells.
 //
 // **The top margin is sized to the key that stands in it.** At 48 there was a
 // 33px gap between the border's zone ticks and the drawing frame, and the
@@ -29,10 +29,25 @@ export const GRID_UNIT_SIZE = 32;
 // cells: the drawing loses one row (14 to 13) and nothing else moves, because
 // the sheet's *height* is unchanged and everything below is measured from the
 // top of the paper rather than from the drawing area.
+//
+// **`y` stands 10 below where it used to**, and that is not a nicety — it is
+// what opens a clear band above the paper for the RETURN control (see below)
+// without the button crowding the sheet's own top edge. Nothing sheet-local
+// (the belt, the lever, the ledger, the legend) had to move for it: they are
+// all children of the sheet and travel with it for free.
+//
+// **`width` grew to use the table the RETURN button used to reserve.** It sat
+// on the table to the sheet's right, deliberately off the paper, in a 196px
+// band the sheet never touched; moving it to the top (see RETURN) freed that
+// band, and the paper takes almost all of it back — 1088 rather than the 1096
+// a perfectly symmetric margin would give, so the drawing area still divides
+// into a whole number of grid cells (32, up from 29) instead of leaving a
+// fractional one at the edge. The right margin comes out to 100 against the
+// left's 92 — 8px off symmetric, which is what that costs.
 export const SHEET = {
   x: 92,
-  y: 40,
-  width: 992,
+  y: 50,
+  width: 1088,
   height: 528,
   margin: 32,
   topMargin: 80,
@@ -46,7 +61,12 @@ export const DROPZONE_CELL = { col: 12, row: 5 };
 
 // The row of machine cards laid on the table below the sheet. The row is
 // centred on the sheet, so it stays balanced whatever the machine count is.
-export const CARD = { y: 596, width: 168, height: 168, gap: 32 };
+//
+// `width`/`height` are 10 smaller than `MachineCard`'s own defaults — see that
+// class, which is set to match rather than left to drift, since a
+// `ParenthesisCard` half reads its stock off `MachineCard` and the two card
+// families have to stay the same paper.
+export const CARD = { y: 596, width: 158, height: 158, gap: 32 };
 
 // Gap between the sheet's right edge and the output panel.
 export const PANEL_GAP = 40;
@@ -59,7 +79,7 @@ export const PANEL_GAP = 40;
 // the sheet, the way the legend is, so they travel with the paper.
 //
 // The sheet's drawing area runs from (margin, topMargin) to (width - margin,
-// height - margin): 32..960 across and 48..496 down.
+// height - margin): 32..1056 across and 80..496 down.
 
 // One belt, and the pitch is a machine's own width rather than the class's 64.
 // That is what makes a cell one operation: at a shorter pitch a machine
@@ -70,9 +90,14 @@ export const PANEL_GAP = 40;
 //
 // **The length depends on whether anything is standing in the sheet's
 // right-hand column.** A belt is `cells * cellPitch + 44` wide, and from x = 40
-// the sheet's drawing area leaves 920 — so at 96 there is room for nine cells
-// (908) and not ten. Taking the right-hand column stops the run around x = 780
-// and costs it two cells.
+// the sheet's drawing area now leaves 1016 — comfortably past the 908 nine
+// cells need, with room to spare since the sheet grew (see SHEET). That slack
+// still isn't the run's to spend: the next *legal* length up is eleven (ten is
+// an even cell count, and the alternation rule forbids ending on a station),
+// and eleven needs 1100 — 84 more than there is. Nine stays the ceiling; see
+// the rough edges in `components/schematics/CLAUDE.md` for the fuller case.
+// Taking the right-hand column stops the run around x = 780 and costs it two
+// cells.
 //
 // Two features want that column and only one may have it: the ledger, and the
 // tally. Hence the name — it is not the ledger's price, it is the column's.
@@ -125,16 +150,31 @@ export const LEVER = { x: 100, y: 470 };
 // given: the row's length depends on the `=` glyph's metrics, so the scene
 // right-aligns it off its own measured row rather than against a typed-in x.
 //
-// It runs past the drawing frame's right edge (960) and into the paper margin,
+// It runs past the drawing frame's right edge (1056) and into the paper margin,
 // which is the pin's corner — the pin is hidden, so the space is the key's. It
-// stops short of the ruled border's own zone ticks, which reach 5px in from 982.
-export const LEGEND = { right: 968 };
+// stops short of the ruled border's own zone ticks, which reach 5px in from 1078.
+export const LEGEND = { right: 1064 };
 
-// The RETURN button, on the table to the **right of the sheet** — deliberately
-// off the paper. It is the way out of the schematic, and it is tooling rather
-// than apparatus, so it stands where the drawing is not. Centred in the 196px of
-// table the sheet leaves at the right of the board.
-export const RETURN = { x: 1122, y: 284, width: 120, height: 40 };
+// The RETURN control, top centre of the board — deliberately off the paper. It
+// used to stand on the table to the sheet's right, in the 196px of table the
+// sheet left clear there; the sheet has since grown to take that space back
+// (see SHEET), so RETURN moved to the band above the paper instead, which
+// SHEET.y shifting down 10 opened up for exactly this. It is still tooling
+// rather than apparatus, and it still stands where the drawing is not — only
+// the drawing's own edges moved, not the rule.
+//
+// `x` centres it on the board; `y` centres it in the strip above the sheet's
+// new top edge, so it sits with equal air above and below rather than crowding
+// either the top of the board or the paper underneath it.
+const RETURN_WIDTH = 120;
+const RETURN_HEIGHT = 40;
+
+export const RETURN = {
+  x: Math.round((BOARD.width - RETURN_WIDTH) / 2),
+  y: Math.round((SHEET.y - RETURN_HEIGHT) / 2),
+  width: RETURN_WIDTH,
+  height: RETURN_HEIGHT,
+};
 
 // **Deprecated: nothing builds a SheetPin any more.** The pin used to be the way
 // out of the schematic, in the sheet's own top-right corner inside the ruled

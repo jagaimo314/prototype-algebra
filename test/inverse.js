@@ -40,9 +40,9 @@ import { BOARD, GRID_MAJOR_EVERY, GRID_UNIT_SIZE, LEGEND, SHEET } from '../layou
 // Two things fall out of it that a sliding sheet could not give:
 //
 //   - **Nothing beyond the scale is visible until it is scrolled to.** The scale's plate ends
-//     at 960, which is exactly where the drawing area does, so the first view stops at the
-//     answer. The second run stands at 1040 — past the frame, and no part of it can be seen
-//     until the drawing brings it in.
+//     exactly where the drawing area does, so the first view stops at the answer. The second
+//     run stands well past the frame, and no part of it can be seen until the drawing brings
+//     it in.
 //   - **The frame stays where the eye left it.** A window has to be still to be a window; a
 //     border sliding past the table's edge is a different statement, and a busier one.
 //
@@ -133,8 +133,9 @@ const R = ConveyorBelt.OUTER_RADIUS;
 const RUN_A = { x: 40, cells: 7, machineCell: 1 };
 
 // The wall. At 768 its strokes reach back 34 to the run's last barrel — the same reach
-// `layout.js` gives it — and the scale it carries ends at 960, which is exactly where the
-// drawing area does. **That is what stops the first view showing anything past the answer.**
+// `layout.js` gives it — and the scale it carries ends exactly where the drawing area does
+// (`TALLY_WIDTH` below is built to guarantee that, whatever the sheet's own width is).
+// **That is what stops the first view showing anything past the answer.**
 const RULE_X = 768;
 const TALLY_WIDTH = SHEET.width - SHEET.margin - RULE_X;
 
@@ -144,12 +145,16 @@ const TALLY_WIDTH = SHEET.width - SHEET.margin - RULE_X;
 // to leave the same way they arrived.
 //
 // It stands one box clear of the plate's far edge, so the pipe's strokes do not run over the
-// pile the way the first wall's deliberately do.
-const RETURN_RULE_X = 992;
+// pile the way the first wall's deliberately do. **Derived, not written down** — the plate's
+// far edge is `RULE_X + TALLY_WIDTH`, and that sum already tracks the live board's own sheet
+// width (see `layout.js`), so this stays right if the sheet ever changes size again.
+const RETURN_RULE_X = RULE_X + TALLY_WIDTH + UnitTile.SIZE;
 
 // The second run, past the frame entirely. Two stations, one offered: a lone open cell reads
-// better with conveyor either side of it.
-const RUN_B = { x: 1040, cells: 5, stationCell: 1 };
+// better with conveyor either side of it. **48 clear of the second wall** — the same gap this
+// always stood off it by, carried forward from the old fixed `RETURN_RULE_X` (992) so the run
+// keeps its place relative to the wall it stands past however wide the sheet is.
+const RUN_B = { x: RETURN_RULE_X + 48, cells: 5, stationCell: 1 };
 
 // **Where the run stops: a crate on a plate at the head of the belt.**
 //

@@ -158,7 +158,23 @@ export class ParenthesisPylon extends Container {
   // How faint a ghost is. Low enough to read as *not there yet* against the run's own
   // line work, high enough that five of them standing along a seven-cell run are still
   // five towers rather than a smudge.
-  static GHOST_ALPHA = 0.3;
+  static GHOST_ALPHA = 0.2;
+
+  // **The one a dragged card is actually about to land on.** Hover is decided the
+  // same way a drop is — the nearest ghost to the card's own centre, in range on
+  // both axes — so the highlight never promises an edge the drop itself would
+  // refuse. Brighter than `GHOST_ALPHA` by enough to read as singled out among a
+  // run of five without reading as a fourth, filled state.
+  static GHOST_HOVER_ALPHA = 0.7;
+
+  // **A placed pair, once the expression it encloses has run.** The tie and the
+  // arc between a pair say the bracket is bolted apparatus and, while active, that
+  // it is doing its job right now — and once the machines inside it are all spent
+  // there is no more job to point at. The pair dims rather than vanishing, the
+  // same reading `MachineTile.spend` gives a machine that has run: still standing,
+  // still part of the expression, just no longer the thing the run's attention is
+  // on.
+  static RESOLVED_ALPHA = 0.3;
 
   // **The card's version.** Only the two heights that are *about the run* are cut:
   // the column, which exists to reach a deck that isn't there, and the neck, which is
@@ -277,11 +293,26 @@ export class ParenthesisPylon extends Container {
     this.side = side;
     this.compact = compact;
     this.ghost = ghost;
+    this._hovered = false;
 
     if (ghost) this.alpha = ParenthesisPylon.GHOST_ALPHA;
 
     this.metrics = this._measure();
     this._draw();
+  }
+
+  // **Whether the card in hand is currently over this candidate.** A no-op on a
+  // placed or compact pylon — only a ghost has two opacities to be between. The
+  // caller decides *which* ghost that is (the same nearest-edge test the drop
+  // itself makes); this only ever answers the one question of which alpha to wear.
+  get hovered() {
+    return this._hovered;
+  }
+
+  set hovered(hovered) {
+    this._hovered = Boolean(hovered);
+    if (!this.ghost) return;
+    this.alpha = this._hovered ? ParenthesisPylon.GHOST_HOVER_ALPHA : ParenthesisPylon.GHOST_ALPHA;
   }
 
   // **A ghost is stroked and not filled**, so it states the shape without hiding what
