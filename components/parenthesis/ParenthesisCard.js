@@ -23,7 +23,7 @@ import { theme } from '../../theme.js';
 // exactly rather than approximately.
 //
 // **Each half carries one `ParenthesisPylon` in `compact` mode**, centred, wearing the
-// faint bracket that mode draws. That is what makes the card a picture of what it
+// curved parenthesis that mode draws. That is what makes the card a picture of what it
 // becomes — the same argument `Docket` makes for the schematic sheet, **the thing you
 // pick up has to look like what it becomes** — and the bracket is what keeps a stubby
 // tower reading as *notation* rather than as a machine. **A placed pylon is always

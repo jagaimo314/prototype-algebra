@@ -113,7 +113,7 @@ const note = new RequestNote(app.stage, {
 note.position.set(REQUEST_NOTE.x, REQUEST_NOTE.y);
 furniture.addChild(note);
 
-const returnButton = new DebugButton({ caret: true, width: RETURN.width, height: RETURN.height });
+const returnButton = new DebugButton({ glyph: DebugButton.GLYPH.CARET, width: RETURN.width, height: RETURN.height });
 returnButton.position.set(RETURN.x, RETURN.y);
 furniture.addChild(returnButton);
 

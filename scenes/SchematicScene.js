@@ -45,6 +45,7 @@ import {
   TALLY,
   LEGEND,
   LEVER,
+  RESET,
   RETURN,
   REQUEST_NOTE,
   CARD,
@@ -306,6 +307,12 @@ export class SchematicScene extends Container {
     if (ledger) this._buildLedger();
     this._buildLever();
     if (closable) this._buildReturn();
+
+    // **Not gated on `closable`.** A board with no way out is `game.html`'s, and
+    // starting over is if anything more useful there than in the booth — the room
+    // has a refusal to clear a board with and the bare page has nothing.
+    this._buildReset();
+
     this._buildRequestNote();
 
     // No legend here: `load` builds it, because what an unknown is worth belongs
@@ -1073,7 +1080,7 @@ export class SchematicScene extends Container {
   // demonstration.
   _buildReturn() {
     this.returnButton = new DebugButton({
-      caret: true,
+      glyph: DebugButton.GLYPH.CARET,
       width: RETURN.width,
       height: RETURN.height,
     });
@@ -1081,6 +1088,43 @@ export class SchematicScene extends Container {
     this.addChild(this.returnButton);
 
     this.returnButton.on('pressed', () => this.emit('schematicclosed', this));
+  }
+
+  // **Put the board back the way the request handed it over.** It is `load` on the
+  // same request — every machine back to the tray, stations re-shown, consist
+  // reloaded, ledger cleared, lever and bracket reset — which is exactly what a
+  // refused delivery already did from the room. The board could only be cleared by
+  // *failing* until now, and a player who put the wrong machine down had to hand
+  // the wrong answer over to get their board back.
+  //
+  // **It stands beside RETURN, and that pairing is the argument for both.** Same
+  // row, same height, same register: tooling on the table, off the paper. One
+  // leaves, one starts over, and neither is part of the drawing — which is what
+  // lets them carry a mark at all (see `_buildReturn`).
+  //
+  // **The glyph is the whole of it.** RETURN dropped its own word for a caret; a
+  // reset that came back carrying `RESET` would be reopening a question this board
+  // has already answered. A circle that does not quite close, with a head where it
+  // comes back on itself, says *put this back* without a caption.
+  //
+  // **It is the one control that must not survive the drive.** RETURN can be
+  // pressed mid-run because leaving only hides a board that goes on animating;
+  // this *destroys* what the run is animating — `_clearPlaced` takes the machine
+  // tiles with it — so it is disabled for the duration and `load` gives it back,
+  // the same explicit restore RETURN gets.
+  _buildReset() {
+    this.resetButton = new DebugButton({
+      glyph: DebugButton.GLYPH.CYCLE,
+      width: RESET.width,
+      height: RESET.height,
+    });
+    this.resetButton.position.set(RESET.x, RESET.y);
+    this.addChild(this.resetButton);
+
+    this.resetButton.on('pressed', () => {
+      if (this._driving) return;
+      this.load(this._request);
+    });
   }
 
   // A reminder of what the customer asked for, stuck to the table in the
@@ -1191,6 +1235,11 @@ export class SchematicScene extends Container {
     // the one control that has to survive that, so a request loaded on top of a
     // spent run gets it back explicitly rather than by having never lost it.
     if (this.returnButton) this.returnButton.enabled = true;
+
+    // And RESET, which loses it for a different reason: it is disabled *for* the
+    // drive because it would tear down what the drive is animating. A load is the
+    // end of that, whether the run finished or the player never started one.
+    if (this.resetButton) this.resetButton.enabled = true;
 
     // A chain the player was given rather than built. Nothing produces these
     // yet; the option exists so that when a docket arrives with a machine
@@ -1875,6 +1924,13 @@ export class SchematicScene extends Container {
 
     this._driving = true;
 
+    // **RESET goes down with them.** Clearing the board mid-run would destroy the
+    // very machine tiles the drive is animating, which is a different order of
+    // problem from a placement changing under a travelling consist — it is not a
+    // ledger that becomes a lie, it is a tween writing into something that no
+    // longer exists. It comes back in `load`.
+    if (this.resetButton) this.resetButton.enabled = false;
+
     // Nothing may be placed once the run is moving — a chain that changed under
     // a travelling consist would make the ledger a lie. The bracket's halves freeze
     // for the same reason, and any ghost still standing goes: an outline saying
@@ -1961,6 +2017,12 @@ export class SchematicScene extends Container {
     this._setFeedTurning(exit, false);
 
     this._driving = false;
+
+    // **A spent chain is exactly when starting over is worth having.** The drive
+    // freezes every machine and they stay frozen, so a board that has run can only
+    // be edited by being reloaded — which is what this button is.
+    if (this.resetButton) this.resetButton.enabled = true;
+
     this.emit('runcomplete', this.contents);
   }
 

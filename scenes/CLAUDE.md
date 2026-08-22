@@ -74,6 +74,15 @@ Four things fall out of the change, and they are all in that direction:
   `schematic.chainReady` — the same `requiresFilledStations` rule the lever obeys,
   read off the scene rather than copied into the root file so the two controls can
   never disagree about whether there is an expression on the paper.
+- **RESET is `load` on the current request**, standing beside RETURN in the same
+  row and drawn with `GLYPH.CYCLE` rather than a word. It is `_buildReset`, and it
+  is deliberately **not gated on `closable`**: a board with no way out is
+  `game.html`'s, and starting over is if anything more useful there than in the
+  booth, which at least has a refusal to clear a board with. **It is the one
+  control disabled for the duration of a drive** — RETURN survives the freeze
+  because leaving merely hides a board that goes on animating, while this destroys
+  what the drive is animating; `runDrive` takes it down and gives it back, and
+  `load` re-enables it explicitly the way it does RETURN.
 
 `runcomplete` is still emitted and nothing in the game listens. It is the only way
 anything outside can know the **animation** has ended, which is a different question

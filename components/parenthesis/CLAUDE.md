@@ -79,7 +79,7 @@ moved out from under it.
 ### The gesture, end to end
 
 1. **Two halves stand flush on the table** and read as one card. Each carries a
-   `compact` pylon inside a faint squared bracket.
+   `compact` pylon inside a curved parenthesis.
 2. **Picking one up is the tear.** The half comes away; the other stays with a ragged
    edge showing.
 3. **Grabbing a half raises the candidates for its own side** — a `ghost` pylon at
@@ -177,18 +177,57 @@ caller centring one on a card never has to know which mode it asked for.
   - **It does not break its inner rail.** The gap exists to let the shaft pass behind a
     conveyor and there is no conveyor on a card — a gap there would just be a broken
     line, and at a 5px column there is no room for a 44px one anyway.
-  - **It wears a faint squared bracket and a placed one never does.** A stubby tower on
-    a card is a *thing*; a `[` around it is what says the thing is a **parenthesis**.
+  - **It is drawn in lighter ink than a placed one, and the parenthesis around it is
+    not.** `COMPACT.inkAlpha` (0.6) against `BRACKET.alpha` (0.9). The card has one
+    job — say that *this tower is a parenthesis* — and it only does that if the mark
+    reads first and the apparatus reads as what the mark is **about**. At equal weight
+    the card is two drawings sharing a space; at these two it is one statement with a
+    subject.
+    - **It is the ink that fades, never the object.** Fading the container would take
+      the paper fills with it, and those are what make the tower occlude itself — the
+      crown's sphere covering the neck, the footing covering the column's base — so a
+      faded *object* shows every joint it is drawn bottom-to-top to hide. Pixi
+      multiplies a container's alpha into each child rather than compositing the group
+      once, so there is no version of that which works; `cacheAsTexture` would
+      composite but costs this board its MSAA, which is the one thing thin vector line
+      art cannot spare. Lightening the line work and leaving the paper opaque is what a
+      draughtsman would do anyway.
+    - **`_ink()` is where that is decided**, the way `_fill()` decides the ghost's
+      fills: every part of the tower asks it for stroke options and gets colour and
+      alpha back, so a state that changes the ink does not have to be threaded through
+      nine call sites by hand. Anything a caller sets explicitly wins, which is how
+      `_drawBracket` keeps its own opacity while everything else takes the tower's.
+  - **It wears a curved parenthesis and a placed one never does.** A stubby tower on
+    a card is a *thing*; a `(` around it is what says the thing is a **parenthesis**.
     In the run the pair says that for itself — two towers with a tie between them,
     standing at either end of what they enclose — but a card has one pylon on it and no
-    span to read, so the bracket has to be drawn. It is a **construction line, not a
-    mark**: `theme.line` at `BRACKET.alpha`, thin, squared, drawn **first** so every
-    part of the tower stands in front of it. The stem is on the bracket's own side and
-    both arms turn inward, decided by the same `side` that picks the unbroken rail, so
-    an opening pylon wears `[` and a closing one `]`. One stroke — arm in, down the
-    stem, arm out — because that is one bracket and three lines would read as three
-    marks. `reach` clears the widest part of the tower (the footing and the primary's
-    last turn, both 26 across) by 8.
+    span to read, so the mark has to be drawn. It bows out on the pylon's own side,
+    decided by the same `side` that picks the unbroken rail, so an opening pylon wears
+    `(` and a closing one `)`; it is drawn **first**, so every part of the tower stands
+    in front of it.
+    - **It was a squared `[` and a faint one, and both changed together.** The old
+      argument was that it is notation *behind* the apparatus, so it should read as a
+      **construction line rather than a mark** — thin, squared, a third opacity. That
+      was right about what it *is* and wrong about what the card has to do: a
+      parenthesis half lies in the same tray row as machine cards carrying a bold
+      operator plate, and the one mark saying *this is a parenthesis and not a small
+      machine* was the quietest thing on the paper. It is ink now (`BRACKET.width` 2.4
+      at `alpha` 0.9), and it is still behind the tower because it is drawn first —
+      occlusion says "behind", so the ink no longer has to.
+    - **A curve rather than a bracket, because they are different marks.** A squared
+      bracket around a squared-off tower reads as *more apparatus*, a frame bolted
+      round the thing; a curve reads as writing laid over it. The run will want a
+      genuine `[` eventually and it should not already be spent on this.
+    - **One quadratic, and the control point is derived.** A quadratic sits at
+      `(P0 + 2C + P2) / 4` at its midpoint, so for the belly to land exactly on `reach`
+      with both ends at `end`, the control is pushed past it to `2·reach − end`. That is
+      what keeps `reach` meaning what its comment says — move the ends and the belly
+      stays where the tower needs it. `reach` clears the widest part of the tower (the
+      footing and the primary's last turn, both 26 across) by 8; `tuck` is how far the
+      two ends come back **in** from the belly, which is the whole difference between a
+      parenthesis and an arc. They tuck to inside the tower's own width, which is fine:
+      they sit above the crown and below the footing, so there is nothing there to
+      collide with.
 - **`ghost`** — the tower as a **dropzone**. Same geometry, same size, stroked and not
   filled, at `GHOST_ALPHA` (0.2), rising to `GHOST_HOVER_ALPHA` (0.7) while the card in
   hand is over it. It is `Dropzone`'s own idiom — an unoccupied station is an outline of
@@ -353,8 +392,8 @@ agreeing about.
   any more, which closed a rough edge rather than leaving one.
 - **The card's `[ ]` glyph** (`paintBrackets`) — a red squared bracket drawn on a whole
   card. Replaced by the compact pylons, which say the same thing without being a
-  *symbol* for the thing they precede. The glyph itself survives, faint, as the outline
-  `compact` draws around each tower.
+  *symbol* for the thing they precede. The glyph itself survives as the mark `compact`
+  draws around each tower — no longer red, no longer squared, and no longer faint.
 
 ## Known rough edges
 
