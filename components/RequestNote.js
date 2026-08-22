@@ -96,11 +96,25 @@ export class RequestNote extends Container {
     // `bubble: false` is the bare row — no rounded body, no tail. This square of
     // stock is the body the bare row would otherwise be missing.
     //
+    // **`input: false` is what makes it a work order rather than a statement of
+    // the request.** It used to read `in → out` — what you were given, an arrow,
+    // what is wanted — and the left-hand half was saying something the player is
+    // already holding: the goods are on the desk in the room and standing in the
+    // first cell on the drawing, in the same carriers, at the same moment the note
+    // is legible. A form that restates what is in front of you is a form with a
+    // redundant field on it, and the arrow made it worse by implying the paper
+    // knows the transformation. **A work order says what to make.** What went in
+    // is the material, and the material is the thing you can see.
+    //
+    // It is set here rather than exposed, because both notes are the same note:
+    // the one handed across the counter and the one pinned in the sheet's corner
+    // have to say the same thing or the single class stops being an argument.
+    //
     // **Centred in the space under the heading, not on the paper.** The note's
     // own origin is its middle, so a row left at zero would sit level with the
     // heading's baseline and crowd it. The offset is fixed — the heading never
     // changes — so it is set once here rather than recomputed per request.
-    this._bubble = new RequestBubble(stage, { bubble: false });
+    this._bubble = new RequestBubble(stage, { bubble: false, input: false });
     this._bubble.position.set(0, this._contentBox().centreY);
     this.addChild(this._bubble);
 

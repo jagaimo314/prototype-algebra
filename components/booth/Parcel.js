@@ -1,4 +1,4 @@
-import { Container } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { Crate } from '../units/Crate.js';
 import { NegativeUnitTile } from '../units/NegativeUnitTile.js';
 import { Tile } from '../Tile.js';
@@ -34,12 +34,21 @@ import { theme } from '../../theme.js';
 //
 // Emits `tiledragend` when it is dropped, like any tile.
 export class Parcel extends Tile {
-  // Wide enough for three carriers across at full size and two courses deep, and
-  // small enough that two of them (the one that came in and the one going out)
-  // can lie on the desk at once without the room becoming a shelf. The contents
-  // are scaled to fit rather than the tray to the contents — a parcel that
-  // changed size with its cargo would make the intake a moving target.
-  static WIDTH = 116;
+  // Wide enough for **five** carriers across and two courses deep, and small
+  // enough that two of them (the one that came in and the one going out) can lie
+  // on the desk at once without the room becoming a shelf. The contents are
+  // scaled to fit rather than the tray to the contents — a parcel that changed
+  // size with its cargo would make the intake a moving target.
+  //
+  // **140 is what the desk had left.** The honest derivation would be
+  // `PER_COURSE * UnitTile.SIZE + (LIP + PADDING) * 2` — 192, a tray five boxes
+  // wide at full size that never shrinks a five — and it does not fit: the print's
+  // rest has to stand clear of the chassis at 840 on one side and the work order
+  // at ~1043 on the other, which is 200 of desk for a 192-wide tray. So the width
+  // is a **bound the room set** and the cargo scale follows from it: a course of
+  // five stands at 0.675, about 22px a box. See `PARCEL_OUT` in `layout.js`, which
+  // is the tightest number on this desk.
+  static WIDTH = 140;
   static HEIGHT = 80;
 
   static CORNER = 4;
@@ -60,10 +69,21 @@ export class Parcel extends Tile {
   static PADDING = 9;
 
   // How many boxes stand in a course before the next course starts behind it.
-  // Three is what fits at a legible scale; past that the cargo shrinks instead of
-  // spilling, which is what keeps a ten-unit answer inside the same tray a
-  // one-unit gift arrived in.
-  static PER_COURSE = 3;
+  // Past that the cargo shrinks instead of spilling, which is what keeps a
+  // ten-unit answer inside the same tray a one-unit gift arrived in.
+  //
+  // **Five, because five is a number you can see without counting.** It was
+  // three, which laid ten out as 3+3+3+1 — a shape that has to be added up. Five
+  // makes ten two full courses, seven a five and a two, and a glance at the tray a
+  // reading rather than a tally. It is the same grouping the `Tally`'s plate
+  // already counts in, so the room and the scale now break a quantity the same
+  // way.
+  //
+  // The cost is scale: five across in a 140-wide tray is 0.675, where three was
+  // 0.875. A course that does not fill goes at full size either way — `across` is
+  // the *lesser* of the count and this — so a one-unit gift is unchanged and only
+  // the long answers got smaller.
+  static PER_COURSE = 5;
 
   // The travel a parcel makes going into the intake, and the reverse coming out
   // of the slot. The way out is slower because it is the moment the answer
@@ -75,6 +95,23 @@ export class Parcel extends Tile {
   // the perspective — a tray going into a slot gets smaller because it is going
   // *away*, which is the same trick the lift plays with the drawing.
   static SINK_SCALE = 0.55;
+
+  // ---------------------------------------------------------------- the ring
+  //
+  // **The same shape the press wears, on the thing that goes into it.** A ring
+  // around a tray says *this one*, which is a different sentence from the arrow
+  // beside it (*over there*) and from the ring on the machine (*touch this*).
+  // Together they are one instruction said in three shapes and no words: take
+  // this, put it there.
+  //
+  // The numbers are `Printer.PULSE`'s, copied rather than imported. A tray is not
+  // a press and the two are free to drift; what they share is a vocabulary, and
+  // one ring reading its beat off the other's would make that a coupling instead.
+  // Same colour as `DeliveryHint` for the reason that class gives: this room
+  // introduces no ink the palette does not already have.
+  static PULSE = { spread: 10, scale: 1.1, ms: 640, gapMs: 340, alpha: 0.8 };
+  static PULSE_WIDTH = 2.6;
+  static PULSE_CORNER = 6;
 
   // `contents` is a `{ crates, units }` collection — a request's `in` on the way
   // over, the run's own output on the way back. `displayMode` and `label` are
@@ -101,6 +138,72 @@ export class Parcel extends Tile {
     this.addChild(this._cargoLayer);
 
     this._layCargo();
+
+    this._ring = this._buildRing();
+    this._pulsing = false;
+
+    // The ring is asking to be picked up, so being picked up is what ends it —
+    // not being *dropped somewhere useful*. A tray still ringing in the player's
+    // hand would be asking for something already happening.
+    this.on('pointerdown', () => this.stopPulse());
+  }
+
+  // Authored about the tray's own centre so `scale` grows it outward from the
+  // middle of the thing it is about, the same reason `Printer._buildRing` is.
+  // `eventMode: 'none'` keeps it out of the hit test — a ring that widened what
+  // could be grabbed would mean a tray picked up from the empty desk beside it.
+  _buildRing() {
+    const { WIDTH: w, HEIGHT: h, PULSE, PULSE_WIDTH, PULSE_CORNER } = Parcel;
+
+    const reachX = w / 2 + PULSE.spread;
+    const reachY = h / 2 + PULSE.spread;
+
+    const ring = new Graphics()
+      .roundRect(-reachX, -reachY, reachX * 2, reachY * 2, PULSE_CORNER)
+      .stroke({ width: PULSE_WIDTH, color: theme.sheet });
+
+    ring.position.set(w / 2, h / 2);
+    ring.alpha = 0;
+    ring.eventMode = 'none';
+    this.addChild(ring);
+
+    return ring;
+  }
+
+  get pulsing() {
+    return this._pulsing;
+  }
+
+  // Rings until something stops it, for the reason the press's does: it is asking
+  // for an action, so it ends when the action happens rather than after a count of
+  // beats nobody chose. **A parcel is thrown away and remade every leg of the
+  // loop**, unlike the press, so the `destroyed` check on every beat is not
+  // defensive here — it is the ordinary way this loop ends.
+  async pulse() {
+    if (this._pulsing) return;
+    this._pulsing = true;
+
+    const { scale, ms, gapMs, alpha } = Parcel.PULSE;
+
+    while (this._pulsing && !this.destroyed) {
+      this._ring.scale.set(1);
+      this._ring.alpha = alpha;
+
+      await Promise.all([
+        tween(this._ring.scale, { x: scale, y: scale }, ms),
+        tween(this._ring, { alpha: 0 }, ms),
+      ]);
+
+      if (!this._pulsing || this.destroyed) break;
+      await wait(gapMs);
+    }
+
+    if (!this.destroyed) this._ring.alpha = 0;
+  }
+
+  stopPulse() {
+    this._pulsing = false;
+    if (!this.destroyed) this._ring.alpha = 0;
   }
 
   // Captured before the paint: `Tile`'s constructor paints the visual before any
@@ -252,4 +355,11 @@ export class Parcel extends Tile {
       tween(this, { alpha: 1 }, ms),
     ]);
   }
+}
+
+// A bare wait, the same one `Printer` and `SignalMast` keep for their own pulse
+// loops. `utils/animate.js` has no equivalent and one line here is cheaper than an
+// export nothing else asks for.
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

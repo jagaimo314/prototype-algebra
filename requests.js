@@ -39,6 +39,16 @@
 //               drawing — a faded arrow toward the customer. Meant for the
 //               **first request of a session**, since that is the only moment
 //               either gesture has not already been learned. Defaults to false.
+//   script     the name of a script in `scripts.js` — what the customer *says*
+//              while this one is being filled. A script is a map from cue to
+//              line, the cues are moments in the room's own loop, and a request
+//              that names nothing (which is most of them) is a customer who says
+//              nothing. It is **words on a board whose direction is almost none
+//              of them**, and the argument for that exception — the learning
+//              stays wordless, the job around it does not — is in `scripts.js`
+//              and `components/booth/DialogBubble.js`. Largely non-consequential:
+//              the only thing a script holds up is the handover, which waits
+//              behind the greeting.
 //   machinations
 //               whether a machine shows its working — the thinking bubble that
 //               plays once the cargo is inside it and before anything comes out.

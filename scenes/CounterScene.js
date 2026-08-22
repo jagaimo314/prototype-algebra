@@ -4,15 +4,18 @@ import { Booth } from '../components/booth/Booth.js';
 import { Desk } from '../components/booth/Desk.js';
 import { Customer } from '../components/booth/Customer.js';
 import { DeliveryHint } from '../components/booth/DeliveryHint.js';
+import { DialogBubble } from '../components/booth/DialogBubble.js';
 import { Parcel } from '../components/booth/Parcel.js';
 import { Printer } from '../components/booth/Printer.js';
 import { RequestNote } from '../components/RequestNote.js';
+import { fallsSilentAtCase, scriptFor } from '../scripts.js';
 import { tween } from '../utils/animate.js';
 import { theme } from '../theme.js';
 import {
   BOARD,
   BOOTH,
   DESK,
+  DIALOG,
   PRINTER,
   PARCEL,
   PARCEL_OUT,
@@ -156,6 +159,14 @@ export class CounterScene extends Container {
 
     this.printer.on('caseopened', () => {
       this.loadHint.stop();
+
+      // **A customer with nothing left to say stops talking here.** Opening the
+      // press is the moment the player stops listening and starts working, and a
+      // line that nothing later in the loop will replace would otherwise stand
+      // over the desk for the rest of the job and become wallpaper. A script that
+      // *does* write for a later cue keeps its line — see `fallsSilentAtCase`.
+      if (fallsSilentAtCase(this._script)) this.dialog.hide();
+
       this.emit('caseopened', this.printer);
     });
 
@@ -182,6 +193,37 @@ export class CounterScene extends Container {
     // this room is.
     this._parcelLayer = new Container();
     this.addChild(this._parcelLayer);
+
+    // **Last of all, because speech is not in the room.** Everything else here is
+    // an object with a place — a wall, a surface, a machine, a tray being carried
+    // over the top of them — and their order is what they would occlude. A line
+    // somebody is saying occludes all of it and is occluded by none of it, which
+    // is the same reason it casts no shadow.
+    //
+    // Built once and kept for the scene's life, like the hints and unlike a
+    // parcel: it is the customer's voice, and there is always exactly one of
+    // those.
+    this.dialog = new DialogBubble(stage);
+    this.dialog.position.set(DIALOG.x, DIALOG.y);
+    this.addChild(this.dialog);
+  }
+
+  // ------------------------------------------------------------- the script
+  //
+  // **A request may name a script, and the room plays it.** What that buys and
+  // what it deliberately does not is argued in [`../scripts.js`](../scripts.js);
+  // the short version is that the *learning* stays wordless — nothing a script
+  // says explains the drawing — and the words are the job around it.
+  //
+  // Every cue is fired unconditionally and a request with no script simply says
+  // nothing, so this is one call at each moment rather than a branch: the room
+  // does not know whether anybody is talking.
+
+  _say(cue) {
+    const line = this._script?.[cue];
+    if (!line) return Promise.resolve();
+
+    return this.dialog.say(line);
   }
 
   // The tray currently on the desk, whichever direction it is going. `booth.js`
@@ -206,7 +248,21 @@ export class CounterScene extends Container {
     // the first request sets it; see `requests.js`.
     this._tutorial = Boolean(request.showTutorial);
 
+    // **Whether this one has anything to say**, read from the request for the same
+    // reason `showTutorial` is: a request is already the thing that says what this
+    // attempt is. Most requests name no script and this is null, which every cue
+    // reads as silence.
+    this._script = scriptFor(request);
+
+    // A `{crate}` in a line is drawn with this request's own face, so the thing
+    // held up at the window is the thing standing in the tray beside it.
+    this.dialog.setFace(request);
+
     this.printer.reset();
+
+    // A new customer, so whatever the last one was still saying goes. Not awaited:
+    // they are walking in over the top of it.
+    this.dialog.hide();
 
     // Written and put in their hand before they get to the glass — at the sill,
     // at nothing, so none of it is watched happening.
@@ -214,16 +270,29 @@ export class CounterScene extends Container {
 
     await this.customer.enter(CUSTOMER.x);
 
+    // **The one line the room waits on.** Somebody who slid the goods across while
+    // still saying hello would be two moments at once, so the greeting is read
+    // before anything is put down — by its own dwell, or by a tap on the bubble
+    // from a player who reads faster. Every other cue is spoken over an action the
+    // player is already free to take, and none of them is awaited.
+    await this._say('arrive');
+
     // In parallel: the goods come across and the order comes with them. They are
     // one moment — the job being handed over — and they land in different places,
     // so neither has to wait on the other.
     await Promise.all([this._handOverParcel(request), this._handOverNote()]);
 
-    // **The ring asks for the one thing the room cannot show.** A press with an
-    // empty hopper looks exactly like a press with a full one, so what is taught
-    // first is the feed, and the case is not asked about until there is something
-    // in it to open onto.
-    if (this._tutorial) this.loadHint.drift();
+    // **Two shapes and one sentence: take this, put it there.** The ring says
+    // *this one* and the arrow says *over there*, which is a thing that has to be
+    // said in the room because a press with an empty hopper looks exactly like a
+    // press with a full one — and the case is not asked about until there is
+    // something in it to open onto.
+    if (this._tutorial) {
+      this._parcel.pulse();
+      this.loadHint.drift();
+    }
+
+    this._say('handover');
   }
 
   // Puts the note where the travel starts and states the request on it.
@@ -352,6 +421,7 @@ export class CounterScene extends Container {
   // and the case becomes something that can be opened.
   async _feed(parcel) {
     this.loadHint.stop();
+    parcel.stopPulse();
 
     const contents = parcel.contents;
 
@@ -363,6 +433,8 @@ export class CounterScene extends Container {
     // **Now the case is worth asking about**, and not before: a ring around an
     // empty machine would be asking for a thing that does nothing.
     if (this._tutorial) this.printer.pulse();
+
+    this._say('loaded');
   }
 
   // ---------------------------------------------------------------- the press
@@ -373,8 +445,19 @@ export class CounterScene extends Container {
     return this.printer.openCase();
   }
 
-  closeCase() {
-    return this.printer.closeCase();
+  // **And where the room finds out the player has been away.** Neither scene can
+  // see the lift — `booth.js` owns it — but the case shutting is the room's own
+  // half of coming back, so the cue belongs here rather than in the file that
+  // drives the transition.
+  //
+  // **Only when the press comes back armed.** `armPress` has already latched by
+  // the time this runs, so `printer.armed` is what the plunger is about to become;
+  // a line telling the player to press a button that is not lit would be the room
+  // lying, and the dark plunger already says what happened.
+  async closeCase() {
+    await this.printer.closeCase();
+
+    if (this.printer.armed) this._say('returned');
   }
 
   // **There are plans in the machine worth running.** Called on the way back from
@@ -415,6 +498,8 @@ export class CounterScene extends Container {
 
     this.emit('printed', parcel);
 
+    this._say('printed');
+
     // **The delivery is the one gesture the room does not otherwise teach.** The
     // player has just watched something come out of a machine and is looking at
     // the same desk they were looking at before; nothing about a tray says it now
@@ -434,6 +519,7 @@ export class CounterScene extends Container {
     this.printer.stopPulse();
     this.loadHint.stop();
     this.deliveryHint.stop();
+    this._parcel?.stopPulse();
   }
 
   // ------------------------------------------------------------- the verdict
@@ -452,15 +538,23 @@ export class CounterScene extends Container {
     this._parcel.eventMode = 'none';
     this._parcel.setColor(theme.correct);
 
+    // Said over the wash rather than before it. The green is the verdict and this
+    // is only somebody being pleased about it — a line held first would make the
+    // words the ruling and the colour the echo.
+    this._say('accepted');
+
     await pause(CounterScene.VERDICT_HOLD_MS);
 
     // They take it with them. The tray goes when they do, and so does the note —
     // the request has been met, and an order still lying on the desk would be
-    // asking for something nobody is waiting for any more.
+    // asking for something nobody is waiting for any more. **And so does whatever
+    // they were saying**: speech belongs to the person, and a line left standing
+    // over an empty window would be the room talking to itself.
     await Promise.all([
       tween(this.note, { alpha: 0 }, CounterScene.HANDOVER_MS),
       tween(this._parcel, { alpha: 0 }, CounterScene.HANDOVER_MS),
       this.customer.leave(),
+      this.dialog.hide(),
     ]);
 
     this._clearParcel();
@@ -481,6 +575,12 @@ export class CounterScene extends Container {
     this._clearHints();
     this._parcel.eventMode = 'none';
     this._parcel.setColor(theme.incorrect);
+
+    // **The one line that stays up.** The customer is not going anywhere and the
+    // press is about to be reloaded, so a refusal is left standing over the desk
+    // the player is going back to work at — until `returned` replaces it on the
+    // way out of the case, which is exactly when it stops being true.
+    this._say('refused');
 
     await pause(CounterScene.VERDICT_HOLD_MS);
     await tween(this._parcel, { alpha: 0 }, CounterScene.HANDOVER_MS);

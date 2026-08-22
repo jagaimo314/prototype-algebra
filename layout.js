@@ -299,17 +299,30 @@ export const PRINTER = { x: (BOARD.width - Printer.WIDTH) / 2, y: 528 };
 
 // Where the goods lie once the customer has slid them across: left of the machine,
 // top-left, because a `Parcel` is a `Tile` and a Tile hangs from its corner. It
-// spans 200–316, which is 124 clear of the chassis at 440 and — what actually
-// matters — **a hundred clear of `Printer.accepts`'s left edge at 366**, so a tray
-// merely nudged towards the machine is not swallowed by it.
+// spans 200–340, which is 100 clear of the chassis at 440 and — what actually
+// matters — **ninety-six clear of `Printer.accepts`'s left edge at 366**, since
+// that test is on the tray's *centre* (270) and not its edge. A tray merely nudged
+// towards the machine is still not swallowed by it.
+//
+// The tray grew from 116 to 140 when a course went from three carriers to five,
+// and this end of the desk absorbed it without moving: there was 124 of slack
+// against the chassis and only the clearance figures changed.
 export const PARCEL = { x: 200, y: 556 };
 
 // Where the print lands: right of the machine, on the way to the customer. Coming
 // out of the right-hand notch it is already pointed at the person who asked for
 // it, and the drag the player then makes is up and to the left in one move.
 //
-// 900–1016, which is 60 clear of the chassis and well left of the note.
-export const PARCEL_OUT = { x: 900, y: 556 };
+// **This is the tightest number on the desk, and it is what caps how wide a tray
+// may be.** It stands between the chassis's right edge at 840 and the work order's
+// left edge at about 1043 — 203 of surface — so a 140-wide tray at 888 spans
+// 888–1028, leaving 48 to the machine and 15 to the paper. A tray any wider than
+// about 150 has nowhere on this desk to land, which is why `Parcel.WIDTH` is a
+// bound the room set rather than a number derived from `PER_COURSE`.
+//
+// It moved left from 900 when the tray grew: at 900 a 140-wide print would have
+// come to rest 3px short of the note, which is touching.
+export const PARCEL_OUT = { x: 888, y: 556 };
 
 // Where the customer holds the goods out before they are on the desk: at the
 // window's sill (436 + `sillDepth`), so they come into the room *through the
@@ -360,6 +373,23 @@ export const DOCKET = { x: 482, y: 513 };
 // keeps the artwork's own lower edge out of sight.
 export const CUSTOMER = { x: 700, floorY: 470 };
 
+// Where the customer's speech comes from. This is the **tail's tip**, not the
+// bubble's corner — a `DialogBubble` is drawn about the point it is spoken from
+// and lays its body up and to the left of it, so this one number places the whole
+// thing and the body's size stays the bubble's own business the way a note's does.
+//
+// **It points at the figure and the body sits off them.** The artwork is a bust
+// fitted into 360 × 360 bottom-centred on `CUSTOMER`, so it spans 520–880 across
+// and 110–470 down; this lands on their left shoulder. The body then runs
+// 290–596 across with its lower edge at 222 — over the wall to the left of the
+// opening rather than over the person talking, which is the one place in this room
+// where a panel that size does not cover something.
+//
+// **It grows upward**, so the height a line comes to never moves the tail: a
+// three-line bubble tops out around 127, well clear of the board's own edge, and
+// the two longest lines in `scripts.js` are three lines at that width.
+export const DIALOG = { x: 612, y: 252 };
+
 // **Two arrows now, because the loop has two drags in it.** The room teaches
 // neither by itself: a tray lying on a desk gives no sign that it belongs in the
 // slot, and a tray that has just come *out* of the slot gives no sign that it now
@@ -370,12 +400,15 @@ export const CUSTOMER = { x: 700, floorY: 470 };
 // a tail starting on the parcel would read as attached to it, and a head landing
 // on the customer would be drawing on them.
 
-// Feed the machine. From the right of the goods' rest (200–316 × 556–636) across
+// Feed the machine. From the right of the goods' rest (200–340 × 556–636) across
 // the gap to the left-hand notch, whose mouth is at (506, 615). It runs level and
 // short, because the gesture is level and short — the goods are put down beside
 // the opening they belong in.
+//
+// `from` came right with the tray when it widened: a tail starting *on* the thing
+// it points away from reads as attached to it, which is the rule both hints keep.
 export const LOAD_HINT = {
-  from: { x: 332, y: 600 },
+  from: { x: 356, y: 600 },
   to: { x: 458, y: 612 },
 };
 

@@ -366,6 +366,24 @@ export class SchematicScene extends Container {
   // on the belt, so this returns the same thing whether or not the lever was ever
   // thrown — which is the property that makes the two paths one answer.
   //
+  // **And it ends where the drive ends, which on a resolving board is past the
+  // wall.** This used to stop at the exit cell and hand back the folded row — so
+  // request 4 (`x → 1`, worth 4) printed a crate and three owed units, where the
+  // board's own answer to the same chain is **one**. That was a real disagreement
+  // between the two paths rather than a cosmetic one: the run carries the row
+  // through the bore, every crate opens into what the legend claims, and the plate
+  // counts what arrives. A press that skipped that step was printing the
+  // expression instead of its value.
+  //
+  // It graded *correctly* the whole time, which is why it survived: `isSatisfied`
+  // reads what a collection comes to, and `x − 3` at a worth of four comes to one.
+  // So the tray was accepted while showing something the customer did not ask for
+  // — the failure was visible only in the goods, never in the verdict.
+  //
+  // `resolve: false` still ends at the exit cell, because on that board there is
+  // no wall to cross: requests 1–3 want the *shape* of the expression, and `x + 2`
+  // resolved to a number is the one answer they must not give.
+  //
   // Pure: it reads the board and writes nothing to it. The links it builds are its
   // own, so nothing here spends a machine or moves a plate.
   evaluate() {
@@ -398,7 +416,7 @@ export class SchematicScene extends Container {
       }
     }
 
-    return contents;
+    return this._resolving ? discharged(contents, this.unknownWorth) : contents;
   }
 
   // ------------------------------------------------------------------ setup
@@ -2799,6 +2817,25 @@ function expressionOf({ crates, units }, label = 'x') {
 // it is the same question in both.
 function opensAtWall(member) {
   return member instanceof Crate || member?.kind === PartBox.KIND.CRATE;
+}
+
+// **What the wall does to a row, as arithmetic.** Every crate opens at the bore
+// into what the legend claims it is worth, so what carries on to the plate is a
+// number of units and no unknowns at all. The animated path draws that one box at
+// a time (`_discharge`, `Tally.admit`); this is the same step with nothing moving,
+// and it is the last thing `evaluate` does on a resolving board.
+//
+// It is deliberately `valueOf`'s arithmetic — `crates * worth + units` — because
+// grading uses `valueOf` and the press must not print a collection the verdict
+// would score differently. A fractional crate falls out for free: half a crate
+// against a legend of three is a unit and a half, which is what a part-crate
+// crossing the bore lays out.
+//
+// `snap` for the same reason `applyOperator` uses it: `×` and `÷` leave floats a
+// hair off whole, and a discharge is where they would surface as a tray holding
+// 6.999999999 units.
+function discharged({ crates = 0, units = 0 } = {}, worth = 0) {
+  return { crates: 0, units: snap(units + crates * worth) };
 }
 
 function applyOperator(contents, operator, number) {

@@ -128,16 +128,40 @@ export class Printer extends Container {
   // Its ends stand 10 clear of both notches (which end at 132 and start at 268).
   static PANEL = { x: 142, y: 62, width: 116, height: 80, corner: 5 };
 
-  // The plunger: a round press, which is the one control shape this board has
-  // that carries no word. `DriveLever`'s `RUN` is a standing debt (see the design
-  // direction); a thing that is round, proud and lights up does not need to be
-  // told what it is.
-  // Collar included it spans 90–138 down and 176–224 across: four clear of the
-  // lamps above it and four of the panel's own bottom edge. The lamps sit **on its
-  // own centreline pair** — each one directly over an edge of the collar — which is
-  // not a coincidence worth relying on but is what makes the panel look set out
-  // rather than filled up.
-  static PLUNGER = { x: 200, y: 114, radius: 19, travel: 3 };
+  // **The plunger: a press bar, which is the one control shape this board has that
+  // carries no word.** `DriveLever`'s `RUN` is a standing debt (see the design
+  // direction); a thing that is proud, sunk in a well and lights up when it can be
+  // used does not need to be told what it is.
+  //
+  // **It was a 19px disc and it did not read.** Two concentric circles at one
+  // value, inside a flat collar, with nothing standing above the panel — which is a
+  // *target* rather than a control, and small enough at the press's true size to be
+  // mistaken for a third lamp. What fixed it is not the shape but the **relief**:
+  // there is a `body` bolted to the panel and a `cap` standing `lift` above it, so
+  // what shows between them is a band of wall. The room states depth with edges and
+  // never with shading, so the wall is a hard-edged second *part* in a darker value
+  // rather than a gradient down the side of one — and that is also what makes the
+  // travel legible, because pressing shortens the wall instead of nudging a disc.
+  // Three candidates were drawn against each other in `test/plunger.html`, which is
+  // still the place to change this: a bar, a chamfered keycap and a properly
+  // modelled dome, each in its real panel at 1:1. The bar won on the one thing the
+  // disc lost on — at true size it cannot be mistaken for a lamp.
+  //
+  // Clearances, all four of them tight and all four checked: the well spans 150–250
+  // across (eight clear of the panel's sides) and 91–137 down — **five** clear of
+  // the lamps' bezels at 86 and five of the panel's own bottom edge at 142. The cap
+  // stands at 95–124 at rest, leaving nine of wall showing, and 98–127 pressed,
+  // leaving six.
+  //
+  // `lift` is the whole of the relief **and** the travel, which is why it is one
+  // number: the cap does not move independently of how proud it was.
+  static PLUNGER = {
+    well: { x: 150, y: 91, width: 100, height: 46, corner: 10 },
+    body: { x: 154, y: 98, width: 92, height: 35, corner: 8 },
+    capHeight: 29,
+    crownInset: 6,
+    lift: 3,
+  };
 
   // **Two lamps above it, and the pair is a state machine you can read at a
   // glance.** The left one lights when there is something in the hopper; the right
@@ -156,9 +180,17 @@ export class Printer extends Container {
   // the only evidence the feed had worked was that the tray was no longer on the
   // desk — an absence, which is the weakest signal a room can give.
   // Bezel included they span 70–86 down, which is eight clear of the panel's top
-  // edge and four of the plunger's collar. Small on purpose: at this size they read
+  // edge and five of the plunger's well. Small on purpose: at this size they read
   // as indicator lamps rather than as two more buttons, which matters on a panel
   // whose only button is the one thing that must not be mistaken for anything else.
+  //
+  // **They used to sit directly over the edges of the plunger's collar**, which was
+  // a nicety of the round drawing and is not one of the bar's — the bar is wider
+  // than the pair by a distance, so the lamps now sit over its face rather than
+  // over its ends. That is the better relationship anyway: the readout is *on* the
+  // control's own width instead of bracketing it, and the reason the lamps are no
+  // longer at risk of being read as buttons is that the button is now visibly
+  // several times their size.
   static LAMPS = { y: 78, radius: 5, gap: 32 };
   static LAMP_CENTRE = 200;
 
@@ -593,26 +625,51 @@ export class Printer extends Container {
     controls.addChild(this._lamp);
     this._drawLamps({ loaded: false, ready: false });
 
-    // The plunger, in a collar so it reads as sunk into the panel and able to
-    // travel. It is its own container because pressing it moves it.
+    // **The plunger is three parts and only one of them moves.** The well is a
+    // hole in the panel and the body is bolted into it; both stay put, and the cap
+    // slides down the body — so what a press changes is *how much wall is
+    // showing*, which is the whole of why the travel reads. Drawing all three into
+    // one Graphics and nudging it would move the hole as well, which is a button
+    // sinking into a shell rather than a button being pressed.
+    //
+    // The container is at the origin and everything in it is authored in the
+    // panel's absolute coordinates, like the rest of this face.
     this._plunger = new Container();
-    this._plunger.position.set(PLUNGER.x, PLUNGER.y);
     controls.addChild(this._plunger);
 
+    const { well, body } = PLUNGER;
+
     this._plunger.addChild(
-      new Graphics().circle(0, 0, PLUNGER.radius + 5).fill(theme.pressShadow),
+      new Graphics()
+        .roundRect(well.x, well.y, well.width, well.height, well.corner)
+        .fill(theme.pressShadow)
+        .roundRect(body.x, body.y, body.width, body.height, body.corner)
+        .fill(theme.pressEdge),
     );
 
     this._plungerCap = new Graphics()
-      .circle(0, 0, PLUNGER.radius)
+      .roundRect(body.x, body.y, body.width, PLUNGER.capHeight, body.corner)
       .fill(theme.pressLight)
-      .circle(0, 0, PLUNGER.radius)
-      .stroke({ width: 2, color: theme.pressShadow });
-    // One incised ring on the cap, which is what a thing meant to be pushed has
-    // on it. No glyph: a press says what it is by being round and proud.
+      .roundRect(body.x, body.y, body.width, PLUNGER.capHeight, body.corner)
+      .stroke({ width: 1.5, color: theme.pressShadow });
+
+    // One incised line on the cap, which is what a thing meant to be pushed has on
+    // it. It follows the cap's own shape rather than being a circle on a slab. No
+    // glyph: a press says what it is by being proud and sunk in a well.
     this._plungerCap
-      .circle(0, 0, PLUNGER.radius * 0.55)
-      .stroke({ width: 1.4, color: theme.pressEdge, alpha: 0.9 });
+      .roundRect(
+        body.x + PLUNGER.crownInset,
+        body.y + PLUNGER.crownInset,
+        body.width - PLUNGER.crownInset * 2,
+        PLUNGER.capHeight - PLUNGER.crownInset * 2,
+        body.corner - 3,
+      )
+      .stroke({ width: 1.2, color: theme.pressEdge, alpha: 0.9 });
+
+    // **Up is `-lift` and pressed is zero**, so the cap is authored where it lands
+    // and the rest position is the offset. `print` tweens between the two and has
+    // no second opinion about where "down" is.
+    this._plungerCap.y = -PLUNGER.lift;
     this._plunger.addChild(this._plungerCap);
 
     this._plunger.on('pointertap', () => {
@@ -888,8 +945,11 @@ export class Printer extends Container {
 
     const { PRINT, PLUNGER } = Printer;
 
+    // **The cap goes down, not the whole control.** The well and the body are
+    // bolted to the panel; what a press does is close the gap between the cap and
+    // the wall it stands on.
     this._plunger.eventMode = 'none';
-    await tween(this._plunger, { y: this._plunger.y + PLUNGER.travel }, 90);
+    await tween(this._plungerCap, { y: 0 }, 90);
 
     const home = this.x;
 
@@ -905,7 +965,7 @@ export class Printer extends Container {
     }
 
     this.x = home;
-    await tween(this._plunger, { y: this._plunger.y - PLUNGER.travel }, 140);
+    await tween(this._plungerCap, { y: -PLUNGER.lift }, 140);
 
     this._armed = false;
     this._setState(Printer.STATE.PRINTED);

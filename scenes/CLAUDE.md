@@ -22,6 +22,14 @@ there, and the components a scene composes are documented in their own folders
   whoever knows sets `counter.result` in the handler. That one exchange is the
   whole of the seam: the room ejects a faithful tray of whatever the chain made,
   right or wrong, and has no opinion about which.
+  - **It also speaks, and that is still not knowledge of the game.** A request may
+    name a script (`../scripts.js`); `_say(cue)` fires at each moment of the loop
+    and puts one line in the `DialogBubble`. The room does not read what it says —
+    a cue is a moment, not a fact — and a request naming no script resolves to
+    `null`, which every cue reads as silence. The one place it consults state is
+    `returned`, skipped when the press comes back unarmed, because telling the
+    player to press a dark button would be the room lying. See
+    [`../components/booth/CLAUDE.md`](../components/booth/CLAUDE.md).
 - `booth.js` is the only file that knows both. It owns the stage, the transition and
   the grading, and nothing else. That loop — the lift, the retry, the request list —
   stays in the root file, because it is the game rather than the scene.
@@ -34,12 +42,30 @@ a board into an answer — so `booth.js` armed the press on `runcomplete`, RETUR
 stayed dim until the lever was thrown, and watching the run was a toll on the way
 to the customer rather than something worth doing.
 
-Three things fall out of the change, and they are all in that direction:
+Four things fall out of the change, and they are all in that direction:
 
 - **`evaluate` is the drive with the drawing taken out.** Same `nextOperation`,
   same `foldedNumber`, same `applyOperator`. Deliberately not a second
   implementation of the arithmetic: two would drift, and the one that drifted would
   be this one, because the drive is the one the player watches.
+- **It ends where the drive ends, which on a resolving board is past the wall.**
+  `discharged(contents, worth)` is the last step: every crate opens into what the
+  legend claims, so what comes back is units and no unknowns. It did not used to,
+  and that was the one place the two paths genuinely disagreed — request 4
+  (`x → 1`, worth 4) printed a crate and three owed units, where the board's own
+  answer to the same chain is **one**. The press was printing the expression
+  instead of its value.
+  - **It graded correctly the whole time, which is why it survived.**
+    `isSatisfied` reads what a collection *comes to*, and `x − 3` at a worth of
+    four comes to one — so the tray was accepted while holding something the
+    customer never asked for. The failure was visible only in the goods, never in
+    the verdict, which is the shape of bug this seam is most likely to produce
+    again.
+  - **`resolve: false` still ends at the exit cell**, because that board has no
+    wall to cross. Requests 1–3 want the *shape* of the expression, and `x + 2`
+    resolved to a number is the one answer they must not give.
+  - `discharged` is `valueOf`'s own arithmetic on purpose: grading uses `valueOf`,
+    and the press must not print a collection the verdict would score differently.
 - **It starts from `_opening`, not `_contents`.** `_contents` is what is standing on
   the deck now and a drive rewrites it at every step; `_opening` is what `load` put
   there. That is the property that makes the two paths one answer — evaluating gives

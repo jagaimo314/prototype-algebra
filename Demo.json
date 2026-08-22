@@ -4,6 +4,7 @@
     "resolve": false,
     "machinations": true,
     "showTutorial": true,
+    "script": "orientation",
     "in": { "crates": 0, "units": 1 },
     "out": { "crates": 0, "units": 3 },
     "tray": [
@@ -15,6 +16,7 @@
     "stations": 2,
     "resolve": false,
     "machinations": true,
+    "script": "newPerson",
     "in": { "crates": 0, "units": 1 },
     "out": { "crates": 0, "units": 5 },
     "tray": [
@@ -31,6 +33,7 @@
     "stations": 1,
     "resolve": false,
     "machinations": true,
+    "script": "oddGoods",
     "in": { "crates": 1, "units": 0 },
     "out": { "crates": 1, "units": 2 },
     "tray": [
@@ -45,6 +48,7 @@
     "stations": 1,
     "resolve": true,
     "machinations": false,
+    "script": "figureItOut",
     "in": { "crates": 1, "units": 0 },
     "out": { "crates": 0, "units": 1 },
     "tray": [

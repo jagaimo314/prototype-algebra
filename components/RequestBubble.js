@@ -30,6 +30,14 @@ import { theme } from '../theme.js';
 // what `Monitor` shows on its screen, and what `RequestNote` draws on its own
 // square of paper in the schematic's corner.
 //
+// `input: false` drops the left-hand half — what was handed over, and the arrow —
+// and states only what is wanted. **The class still knows how to say the whole
+// sentence and that is deliberate**: `in → out` *is* a request, and a row that
+// could only ever say half of one would be misnamed. What changed is that the one
+// live caller no longer wants the whole of it — see `RequestNote`, which is a
+// **work order** rather than a statement of the request, and where the argument
+// for cropping it lives.
+//
 // **This lives at the top of `components/` rather than under `booth/`**, where it
 // was built first. It draws a request out of `../units/` carriers and reads
 // nothing about the room — no `Desk`, no `Customer`, nothing booth-specific — so
@@ -40,6 +48,19 @@ export class RequestBubble extends Container {
   static PADDING = 24;
   static GAP = 18;
 
+  // **How many carriers stand in a row before the next one starts under it.** It
+  // was one row however long, which is fine for three boxes and unreadable at ten:
+  // request 6 asks for ten units, and on a 200-wide note a row of ten shrank to
+  // half size to fit. Five rows of the same quantity fit at **full** size, and
+  // five is a number you read rather than count.
+  //
+  // It is deliberately the same five `Parcel.PER_COURSE` uses, and deliberately
+  // **not imported from it**: this file is at the top of `components/` and must not
+  // reach into `booth/`. What binds them is that they are two drawings of one
+  // quantity — the work order and the tray — and a player who counted five across
+  // on the paper should find five across in the goods.
+  static PER_ROW = 5;
+
   static ARROW_LENGTH = 34;
   static ARROW_HEAD = 8;
 
@@ -48,11 +69,12 @@ export class RequestBubble extends Container {
 
   static TAIL = { offset: 52, width: 34, drop: 30 };
 
-  constructor(stage, { request, bubble = true } = {}) {
+  constructor(stage, { request, bubble = true, input = true } = {}) {
     super();
 
     this._stage = stage;
     this._withBubble = bubble;
+    this._withInput = input;
 
     this._body = new Graphics();
     this.addChild(this._body);
@@ -76,26 +98,34 @@ export class RequestBubble extends Container {
       request.label ?? 'x',
     );
 
-    const from = measure(request.in);
-    const to = measure(request.out);
+    // **The lead-in is measured only when it is drawn.** With `input: false`
+    // there is no left-hand group and no arrow, so the row is the wanted
+    // collection alone and its height is that collection's — not the taller of
+    // two, which would leave a crate's worth of air over a row of units.
+    const from = this._withInput ? plan(request.in) : { width: 0, height: 0 };
+    const to = plan(request.out);
 
     const { PADDING, GAP, ARROW_LENGTH } = RequestBubble;
-    const contentWidth = from.width + GAP + ARROW_LENGTH + GAP + to.width;
+    const leadIn = this._withInput ? from.width + GAP + ARROW_LENGTH + GAP : 0;
+    const contentWidth = leadIn + to.width;
     const contentHeight = Math.max(from.height, to.height);
 
-    // The row stands on a baseline the way a consist stands on the deck: a Crate
-    // is drawn up from its base and a Tile down from its top-left, so the two
-    // only line up if something puts them on a common floor. That is this.
-    const baseline = contentHeight / 2;
+    // The content is centred on the local origin, so a block starts half its own
+    // height above it — and the two blocks are centred against **each other**
+    // rather than hung from a common top, which is what keeps a one-row `in` level
+    // with a two-row `out`.
+    const top = -contentHeight / 2;
     let x = -contentWidth / 2;
 
-    x = this._layGroup(request.in, face, x, baseline);
+    if (this._withInput) {
+      this._layGroup(request.in, face, x, top + (contentHeight - from.height) / 2);
 
-    x += GAP;
-    this._content.addChild(arrow(x, baseline - contentHeight / 2));
-    x += ARROW_LENGTH + GAP;
+      x += from.width + GAP;
+      this._content.addChild(arrow(x, 0));
+      x += ARROW_LENGTH + GAP;
+    }
 
-    this._layGroup(request.out, face, x, baseline);
+    this._layGroup(request.out, face, x, top + (contentHeight - to.height) / 2);
 
     if (this._withBubble) {
       this._drawBubble(contentWidth + PADDING * 2, contentHeight + PADDING * 2);
@@ -118,15 +148,23 @@ export class RequestBubble extends Container {
   // cancelled. `{ crates: -1, units: 3 }` is fine — the two counts are
   // independent — but there is no way to write two crates and one owed crate,
   // and nothing needs one.
-  _layGroup({ crates = 0, units = 0 } = {}, face, startX, baseline) {
-    let x = startX;
+  // **It wraps at `PER_ROW` now, and the grid is uniform because the carriers
+  // are.** `Crate.WIDTH === UnitTile.SIZE === Crate.HEIGHT`, so one pitch serves
+  // both kinds and a row that mixes them still stands square — the same thing
+  // `Parcel._stand` leans on, and it is why neither has to measure per box.
+  //
+  // **A short last row is left-aligned, not centred**, so that the tray and the
+  // paper draw one quantity the same way: seven reads as a full five with a two
+  // under its left end in both places.
+  _layGroup({ crates = 0, units = 0 } = {}, face, left, top) {
+    const { PER_ROW } = RequestBubble;
+    const size = UnitTile.SIZE;
+
+    const boxes = [];
 
     const negativeCrates = crates < 0;
     for (let i = 0; i < Math.abs(crates); i++) {
-      const crate = new Crate({ ...face, negative: negativeCrates });
-      crate.position.set(x + Crate.WIDTH / 2, baseline);
-      this._content.addChild(crate);
-      x += Crate.WIDTH;
+      boxes.push(new Crate({ ...face, negative: negativeCrates }));
     }
 
     const Carrier = units < 0 ? NegativeUnitTile : UnitTile;
@@ -135,12 +173,22 @@ export class RequestBubble extends Container {
       // Nothing in a bubble is draggable. The request is a statement, not a
       // supply of parts.
       unit.eventMode = 'none';
-      unit.position.set(x, baseline - UnitTile.SIZE);
-      this._content.addChild(unit);
-      x += UnitTile.SIZE;
+      boxes.push(unit);
     }
 
-    return x;
+    boxes.forEach((box, i) => {
+      const x = left + (i % PER_ROW) * size;
+
+      // A Crate is drawn up from its base at its centre and a Tile down from its
+      // top-left, so the two only line up if something stands them on a common
+      // floor. That is this, once per row.
+      const floor = top + (Math.floor(i / PER_ROW) + 1) * size;
+
+      if (box instanceof Crate) box.position.set(x + size / 2, floor);
+      else box.position.set(x, floor - size);
+
+      this._content.addChild(box);
+    });
   }
 
   // Paper stock and an ink outline — the one place the room borrows from the
@@ -177,17 +225,25 @@ export class RequestBubble extends Container {
   }
 }
 
-// Magnitudes, not counts: a minus-one occupies exactly the room a one does, so a
-// signed count that measured negative would pull the row's own width backwards
-// and centre it off the point it was given.
-function measure({ crates = 0, units = 0 } = {}) {
-  const crateCount = Math.abs(crates);
-  const unitCount = Math.abs(units);
+// The block a collection comes to, in rows of `PER_ROW`. Measured rather than
+// laid out, because `setRequest` has to know how wide and how tall each side is
+// before it can place either — and the arithmetic has to be the *same* as
+// `_layGroup`'s or the two halves centre on numbers that disagree.
+//
+// **Magnitudes, not counts**: a minus-one occupies exactly the room a one does, so
+// a signed count that measured negative would pull the block's width backwards and
+// centre it off the point it was given.
+//
+// Width is the *widest* row, which is the full `PER_ROW` for anything past five —
+// a short last row does not narrow the block, because it is left-aligned in it.
+function plan({ crates = 0, units = 0 } = {}) {
+  const count = Math.abs(crates) + Math.abs(units);
+  if (!count) return { width: 0, height: 0 };
 
-  return {
-    width: crateCount * Crate.WIDTH + unitCount * UnitTile.SIZE,
-    height: Math.max(crateCount > 0 ? Crate.HEIGHT : 0, unitCount > 0 ? UnitTile.SIZE : 0),
-  };
+  const across = Math.min(count, RequestBubble.PER_ROW);
+  const rows = Math.ceil(count / RequestBubble.PER_ROW);
+
+  return { width: across * UnitTile.SIZE, height: rows * UnitTile.SIZE };
 }
 
 // The only mark in the bubble that is not a part off the belt. It has to be, and
