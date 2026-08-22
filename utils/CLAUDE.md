@@ -2,8 +2,8 @@
 
 **The modules that are a function rather than a class.** Nothing in here draws
 itself; if it did it would be a component. `animate.js`, `applyMachine.js`,
-`artwork.js`, `convertVariable.js`, `machineAdjacency.js`, `precedence.js`,
-`puzzle.js`, `rational.js`, `request.js`, `resolution.js`.
+`artwork.js`, `chain.js`, `convertVariable.js`, `machineAdjacency.js`,
+`precedence.js`, `puzzle.js`, `rational.js`, `request.js`, `resolution.js`.
 
 Read `../CLAUDE.md` first. Two of these are documented elsewhere because they belong
 to what they serve rather than to this folder: **`applyMachine.js`** and
@@ -11,6 +11,26 @@ to what they serve rather than to this folder: **`applyMachine.js`** and
 are in [`../components/machine/CLAUDE.md`](../components/machine/CLAUDE.md), and
 **`precedence.js`** — the whole ordering rule, with no Pixi in it — is under "the
 run" in the root file, next to the choreography it decides.
+
+## What a chain comes to
+
+**`chain.js`** is `SchematicScene.evaluate()`'s body, moved out — the ordering rule
+(`precedence.js`) driven over the four operators, with `discharged` at the end for a
+resolving board. The scene still owns the *board* and hands this four plain facts: the
+opening load, the placed machines, where the bracket is, and whether the wall is on.
+
+**It moved because a second caller cannot be a Pixi container.** `tools/verify-requests.mjs`
+works out what a chain comes to with no canvas, and the alternative to importing this is a
+second implementation of precedence, folding and the four operators — which is exactly the
+drift `evaluate` itself exists to avoid. A generator that certified levels against its own
+arithmetic would certify levels the board plays differently.
+
+**`onStep` is the same argument one level down.** Some things worth knowing about a chain
+are not visible in its answer: a `÷` meeting a row with a crate in it hangs
+`DivisionWindow` forever, and a fold can leave an operand `Operand` has no way to draw.
+Both are properties of a *step*, so a caller looking for them either walks the chain itself
+— a second copy of the rule again — or watches this one walk it. The hook is a pure
+observer; the answer does not depend on whether anybody is listening.
 
 ## Fractions
 

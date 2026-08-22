@@ -16,12 +16,18 @@
 //   for a *value* — which is the second lesson — and would have the sheet and
 //   the verdict disagreeing about what is standing on the plate.
 //
-// The cost of that last one is real and worth stating: a request written as
-// `x + 3` is now also satisfied by eight ones, because with `x` worth five they
-// weigh the same. Nothing in the current list can produce that — the tray for
-// each request reaches only the collections its lesson is about — but a request
-// that wants a particular *shape* rather than a particular *value* has no way to
-// say so, and would need one.
+// The cost of that last one is real, and it is not hypothetical — this comment
+// used to claim nothing in the request list could produce it, and that was wrong.
+// **`AlgebraicExpressions.json`'s third request does.** It asks for `2x − 2` with
+// `x` worth four, and a lone `+2` hands over `x + 2`; both come to six, so the
+// board accepts the wrong shape for a lesson whose whole subject is the shape.
+// `tools/verify-requests.mjs` is what found it and what stops the next one:
+// enumerate every arrangement the tray allows and require exactly one to grade.
+//
+// A request that wants a particular *shape* rather than a particular *value*
+// still has no way to say so, and would need one. Until it has, a
+// shape-teaching request is only as unambiguous as its `worth` and its tray make
+// it — which is a property to be checked, not assumed.
 export function isSatisfied(request, contents, worth) {
   if (!request?.out || !contents) return false;
 

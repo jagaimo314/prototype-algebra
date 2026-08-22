@@ -1,0 +1,259 @@
+{
+  "framework": "Common Core State Standards for Mathematics",
+  "source": "https://corestandards.org/wp-content/uploads/2023/09/ADA-Compliant-Math-Standards.pdf",
+  "retrieved": "2026-08-21",
+  "attribution": "© Copyright 2010. National Governors Association Center for Best Practices and Council of Chief State School Officers. All rights reserved.",
+  "california": "California's CA CCSSM (CDE, adopted 2010, updated January 2013) reproduces these standards. Its own additions are marked 'CA' in the CDE publication, and checked against it, none of them fall in the domains listed here: the nearest is A-REI.3.1 (one-variable absolute-value equations), added to the Algebra I and Mathematics I courses. So for everything below, the CA and CCSS wording is the same.",
+  "scope": "The domains this board can carry, not the whole of grades 6-8. Domains with nothing reachable in them (RP, G, SP, and the exponent clusters) are left out entirely; standards that are *blocked* are kept only where they sit inside a reachable domain, because those are the roadmap - what one more mechanic would unlock.",
+  "verdicts": {
+    "supported": "A request can target this today, with mechanics that already exist.",
+    "partial": "The board shows the idea but cannot ask a question about it, or carries only part of it.",
+    "blocked": "Needs a mechanic that does not exist. The note says which."
+  },
+  "note": "Standard text is the normative statement; the illustrative 'For example ...' passages are elided with an ellipsis where they ran long. Codes and normative wording are exact.",
+  "standards": [
+    {
+      "code": "5.OA.A.1",
+      "grade": "5",
+      "domain": "Operations and Algebraic Thinking",
+      "cluster": "Write and interpret numerical expressions.",
+      "text": "Use parentheses, brackets, or braces in numerical expressions, and evaluate expressions with these symbols.",
+      "board": "supported",
+      "note": "The bracket card. `{ \"parenthesis\": true }` in a tray puts the two torn halves of a ParenthesisCard on the table, and Demo request 6 is built on the fact that only one of the four placements reaches the target."
+    },
+    {
+      "code": "5.OA.A.2",
+      "grade": "5",
+      "domain": "Operations and Algebraic Thinking",
+      "cluster": "Write and interpret numerical expressions.",
+      "text": "Write simple expressions that record calculations with numbers, and interpret numerical expressions without evaluating them. ...",
+      "board": "supported",
+      "note": "The closest thing in the whole framework to what the board actually is. Building a chain *is* recording a calculation, and `resolve: false` is literally interpreting it without evaluating it - the wall comes off the paper and the run ends at the exit cell holding the expression's shape."
+    },
+    {
+      "code": "6.EE.A.2.a",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Apply and extend previous understandings of arithmetic to algebraic expressions.",
+      "text": "Write expressions that record operations with numbers and with letters standing for numbers. ...",
+      "board": "supported",
+      "note": "A crate on the belt is the letter; the chain is the recorded operation. The player writes the expression by building it."
+    },
+    {
+      "code": "6.EE.A.2.b",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Apply and extend previous understandings of arithmetic to algebraic expressions.",
+      "text": "Identify parts of an expression using mathematical terms (sum, term, product, factor, quotient, coefficient); view one or more parts of an expression as a single entity. ...",
+      "board": "partial",
+      "note": "The board *shows* every one of these and names none of them - two crates side by side are a coefficient, a bracket makes a span a single entity. Naming them would be the fourth kind of word the design direction refuses. So this is learned here and assessed elsewhere."
+    },
+    {
+      "code": "6.EE.A.2.c",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Apply and extend previous understandings of arithmetic to algebraic expressions.",
+      "text": "Evaluate expressions at specific values of their variables. Include expressions that arise from formulas used in real-world problems. Perform arithmetic operations, including those involving whole-number exponents, in the conventional order when there are no parentheses to specify a particular order (Order of Operations). ...",
+      "board": "supported",
+      "note": "The single best fit in the framework. `worth` is the specific value, the VariableLegend is where it is stated, and `resolve: true` carries the row through the bore so every crate opens into it. The second sentence is `utils/precedence.js` word for word - minus exponents, which the board has no operator for."
+    },
+    {
+      "code": "6.EE.A.3",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Apply and extend previous understandings of arithmetic to algebraic expressions.",
+      "text": "Apply the properties of operations to generate equivalent expressions. For example, apply the distributive property to the expression 3 (2 + x) to produce the equivalent expression 6 + 3x ...",
+      "board": "supported",
+      "note": "The fold is distributivity as a physical event: a bracket keeps the `x` from reaching back into the `+`'s operand, so `(x + 3) x 2` gives 2x + 6 while the same two machines unbracketed give x + 6. Demo request 6 is exactly the example in this standard."
+    },
+    {
+      "code": "6.EE.A.4",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Apply and extend previous understandings of arithmetic to algebraic expressions.",
+      "text": "Identify when two expressions are equivalent (i.e., when the two expressions name the same number regardless of which value is substituted into them). ...",
+      "board": "partial",
+      "note": "The board *behaves* this way without ever asking: `isSatisfied` grades what a collection comes to, so equivalent answers are accepted alike. But equivalence 'regardless of which value is substituted' is stronger than the board's test, which substitutes exactly one `worth` - which is the source of the ambiguity hazard the verifier checks for."
+    },
+    {
+      "code": "6.EE.B.5",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Reason about and solve one-variable equations and inequalities.",
+      "text": "Understand solving an equation or inequality as a process of answering a question: which values from a specified set, if any, make the equation or inequality true? Use substitution to determine whether a given number in a specified set makes an equation or inequality true.",
+      "board": "blocked",
+      "note": "The board hands the value over rather than asking for it - `worth` is stated on the sheet from the first frame. A request that offered several candidate worths and asked which one made the run come out right would reach this with no new mechanic but a new tray kind."
+    },
+    {
+      "code": "6.EE.B.6",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Reason about and solve one-variable equations and inequalities.",
+      "text": "Use variables to represent numbers and write expressions when solving a real-world or mathematical problem; understand that a variable can represent an unknown number, or, depending on the purpose at hand, any number in a specified set.",
+      "board": "supported",
+      "note": "The crate. `AlgebraicExpressions.json` is the set where it stays unknown throughout (`resolve: false`), which is the 'unknown number' half; a plotting request is the 'any number in a specified set' half."
+    },
+    {
+      "code": "6.EE.B.7",
+      "grade": "6",
+      "domain": "Expressions and Equations",
+      "cluster": "Reason about and solve one-variable equations and inequalities.",
+      "text": "Solve real-world and mathematical problems by writing and solving equations of the form x + p = q and px = q for cases in which p, q and x are all nonnegative rational numbers.",
+      "board": "blocked",
+      "note": "The headline gap. Needs the inverse-chain work staged in `test/inverse.html` and not wired into SchematicScene: releasing a machine to the table, flipping a card to its inverse, and a second run to carry the answer into. Note that `AlgebraicEquations.json` is named for this standard and does not reach it - it evaluates a given x rather than solving for an unknown one."
+    },
+    {
+      "code": "7.NS.A.1.a",
+      "grade": "7",
+      "domain": "The Number System",
+      "cluster": "Apply and extend previous understandings of operations with fractions to add, subtract, multiply, and divide rational numbers.",
+      "text": "Describe situations in which opposite quantities combine to make 0. ...",
+      "board": "supported",
+      "note": "`Tally.admit` is a drawing of this sentence: a box meeting its opposite on the pile moves onto it, both fade, and the count drops. It is what makes Demo request 4 read as one rather than seven."
+    },
+    {
+      "code": "7.NS.A.1.c",
+      "grade": "7",
+      "domain": "The Number System",
+      "cluster": "Apply and extend previous understandings of operations with fractions to add, subtract, multiply, and divide rational numbers.",
+      "text": "Understand subtraction of rational numbers as adding the additive inverse, p - q = p + (-q). ...",
+      "board": "supported",
+      "note": "Not a lesson the board teaches so much as the way it is built: `units` is a signed count, SubtractionWindow is AdditionWindow with a different extruder, and `x + 2 - 2` works in either order with no case of its own."
+    },
+    {
+      "code": "7.NS.A.2",
+      "grade": "7",
+      "domain": "The Number System",
+      "cluster": "Apply and extend previous understandings of operations with fractions to add, subtract, multiply, and divide rational numbers.",
+      "text": "Apply and extend previous understandings of multiplication and division and of fractions to multiply and divide rational numbers.",
+      "board": "partial",
+      "note": "Division reaches fractions - `utils/rational.js` recovers the denominator and `PartBox` draws the cut box - so a quotient is material rather than a decimal. What is out of reach is the signed-multiplication half: a machine's number is positive and the sign lives in the operator, so (-1)(-1) has nothing to stand on."
+    },
+    {
+      "code": "7.NS.A.3",
+      "grade": "7",
+      "domain": "The Number System",
+      "cluster": "Apply and extend previous understandings of operations with fractions to add, subtract, multiply, and divide rational numbers.",
+      "text": "Solve real-world and mathematical problems involving the four operations with rational numbers.",
+      "board": "supported",
+      "note": "All four operators exist and the customer's order is the real-world frame. One caution the verifier enforces: a division machine meeting a row with a crate in it hangs DivisionWindow, so a set mixing an unknown with a divisor needs checking."
+    },
+    {
+      "code": "7.EE.A.1",
+      "grade": "7",
+      "domain": "Expressions and Equations",
+      "cluster": "Use properties of operations to generate equivalent expressions.",
+      "text": "Apply properties of operations as strategies to add, subtract, factor, and expand linear expressions with rational coefficients.",
+      "board": "partial",
+      "note": "Expanding is the fold and is fully there. Factoring has no gesture. Collecting like terms is deliberately not a player action - `[x, 1, 1, 1]` is left uncollapsed on purpose, which is what leaves room for it to become one."
+    },
+    {
+      "code": "7.EE.A.2",
+      "grade": "7",
+      "domain": "Expressions and Equations",
+      "cluster": "Use properties of operations to generate equivalent expressions.",
+      "text": "Understand that rewriting an expression in different forms in a problem context can shed light on the problem and how the quantities in it are related. ...",
+      "board": "partial",
+      "note": "Two chains reaching the same `out` by different routes is this standard happening, and `utils/request.js` accepts both by design. The board never asks the player to compare the two forms, though."
+    },
+    {
+      "code": "7.EE.B.4.a",
+      "grade": "7",
+      "domain": "Expressions and Equations",
+      "cluster": "Solve real-life and mathematical problems using numerical and algebraic expressions and equations.",
+      "text": "Solve word problems leading to equations of the form px + q = r and p(x + q) = r, where p, q, and r are specific rational numbers. Solve equations of these forms fluently. Compare an algebraic solution to an arithmetic solution, identifying the sequence of the operations used in each approach. ...",
+      "board": "blocked",
+      "note": "Same blocker as 6.EE.B.7. Worth noting that the board already *builds* both forms - `px + q` is a chain and `p(x + q)` is the bracketed one - so what is missing is only the solving, not the notation."
+    },
+    {
+      "code": "8.EE.C.7.b",
+      "grade": "8",
+      "domain": "Expressions and Equations",
+      "cluster": "Analyze and solve linear equations and pairs of simultaneous linear equations.",
+      "text": "Solve linear equations with rational number coefficients, including equations whose solutions require expanding expressions using the distributive property and collecting like terms.",
+      "board": "blocked",
+      "note": "Needs solving, expanding *and* collecting like terms - the last of which is the one piece the board has deliberately left undone. The furthest-out target of the three blocked solving standards."
+    },
+    {
+      "code": "8.F.A.1",
+      "grade": "8",
+      "domain": "Functions",
+      "cluster": "Define, evaluate, and compare functions.",
+      "text": "Understand that a function is a rule that assigns to each input exactly one output. The graph of a function is the set of ordered pairs consisting of an input and the corresponding output.",
+      "board": "supported",
+      "note": "The press is a function machine in the strict sense: goods in, plans configured, one thing out. And a plotting request draws the second sentence - the mark lands at (input, count), so the ordered pair is produced rather than asserted. Under-exploited: exactly one request in the whole corpus sets `plot`."
+    },
+    {
+      "code": "8.F.A.3",
+      "grade": "8",
+      "domain": "Functions",
+      "cluster": "Define, evaluate, and compare functions.",
+      "text": "Interpret the equation y = mx + b as defining a linear function, whose graph is a straight line; give examples of functions that are not linear. ...",
+      "board": "partial",
+      "note": "Every chain of `x` and `+` machines on a single crate *is* mx + b, and the board computes it as one. But it is never written as an equation, and one run marks one point - so the straight line is not yet drawn."
+    },
+    {
+      "code": "8.F.B.4",
+      "grade": "8",
+      "domain": "Functions",
+      "cluster": "Use functions to model relationships between quantities.",
+      "text": "Construct a function to model a linear relationship between two quantities. Determine the rate of change and initial value of the function from a description of a relationship or from two (x, y) values, including reading these from a table or from a graph. ...",
+      "board": "partial",
+      "note": "Constructing the function is the whole game. Reading rate of change off it needs more than one mark on the plane: `components/graphing/Plot.js` can draw a function over time, but the chain cannot yet be evaluated as one - it is run at a single input. The nearest real extension the board has."
+    },
+    {
+      "code": "HSA-SSE.A.1.a",
+      "grade": "HS",
+      "domain": "Seeing Structure in Expressions",
+      "cluster": "Interpret the structure of expressions",
+      "text": "Interpret parts of an expression, such as terms, factors, and coefficients.",
+      "board": "partial",
+      "note": "The high-school restatement of 6.EE.A.2.b, and it has the same standing here: shown everywhere, named nowhere."
+    },
+    {
+      "code": "HSA-SSE.A.2",
+      "grade": "HS",
+      "domain": "Seeing Structure in Expressions",
+      "cluster": "Interpret the structure of expressions",
+      "text": "Use the structure of an expression to identify ways to rewrite it. ...",
+      "board": "partial",
+      "note": "Choosing where to put the bracket is exactly this, at the one scale the board supports. Everything past linear (differences of squares and the rest) is out of reach."
+    },
+    {
+      "code": "HSA-REI.B.3",
+      "grade": "HS",
+      "domain": "Reasoning with Equations and Inequalities",
+      "cluster": "Solve equations and inequalities in one variable.",
+      "text": "Solve linear equations and inequalities in one variable, including equations with coefficients represented by letters.",
+      "board": "blocked",
+      "note": "The Algebra I form of the same gap. California adds A-REI.3.1 here (one-variable absolute-value equations), which is the only CA addition anywhere near this board's domains and is further out of reach still - there is no absolute value."
+    },
+    {
+      "code": "HSF-IF.A.1",
+      "grade": "HS",
+      "domain": "Interpreting Functions",
+      "cluster": "Understand the concept of a function and use function notation",
+      "text": "Understand that a function from one set (called the domain) to another set (called the range) assigns to each element of the domain exactly one element of the range. If f is a function and x is an element of its domain, then f(x) denotes the output of f corresponding to the input x. The graph of f is the graph of the equation y = f(x).",
+      "board": "supported",
+      "note": "The first sentence, yes, and by the same mechanism as 8.F.A.1. The notation in the second and third is out - `f(x)` on the sheet would be the board explaining itself."
+    },
+    {
+      "code": "HSF-IF.A.2",
+      "grade": "HS",
+      "domain": "Interpreting Functions",
+      "cluster": "Understand the concept of a function and use function notation",
+      "text": "Use function notation, evaluate functions for inputs in their domains, and interpret statements that use function notation in terms of a context.",
+      "board": "partial",
+      "note": "Evaluating for an input is `evaluate()`. The notation half is refused by the design direction rather than missing."
+    },
+    {
+      "code": "HSF-LE.A.2",
+      "grade": "HS",
+      "domain": "Linear, Quadratic, and Exponential Models",
+      "cluster": "Construct and compare linear, quadratic, and exponential models and solve problems",
+      "text": "Construct linear and exponential functions, including arithmetic and geometric sequences, given a graph, a description of a relationship, or two input-output pairs (include reading these from a table).",
+      "board": "blocked",
+      "note": "Reverses the board: it would hand the player two input-output pairs and ask for the chain, where today the chain is built and the output checked. Needs a request that states pairs rather than one `in`/`out`, and grading that runs the chain at more than one input - a change to `utils/request.js`, not to the belt."
+    }
+  ]
+}

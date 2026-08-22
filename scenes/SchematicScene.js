@@ -33,6 +33,7 @@ import { ParenthesisSpan } from '../components/parenthesis/ParenthesisSpan.js';
 import { tween } from '../utils/animate.js';
 import { openCarrier, retireCarrier, spendLegend } from '../utils/convertVariable.js';
 import { bracketDepth, nextOperation, foldedNumber } from '../utils/precedence.js';
+import { applyOperator, discharged, evaluateChain } from '../utils/chain.js';
 import { valueOf } from '../utils/request.js';
 import {
   BOARD,
@@ -386,37 +387,29 @@ export class SchematicScene extends Container {
   //
   // Pure: it reads the board and writes nothing to it. The links it builds are its
   // own, so nothing here spends a machine or moves a plate.
+  // **The arithmetic itself is `utils/chain.js`**, not this method. What the scene
+  // knows and that module cannot is the *board*: which stations hold machines,
+  // where the bracket is, and whether this request resolves. It reads those four
+  // facts off itself and hands them over as plain numbers.
+  //
+  // The split is what lets the level tooling work a chain out with no canvas — see
+  // `evaluateChain`, which carries the argument for why that has to be this code
+  // rather than a copy of it.
   evaluate() {
-    const bracket = this.bracket;
-
-    const chain = this.stations
-      .filter((station) => station.machine)
-      .map((station) => ({
-        operator: station.machine.machineFunction.operator,
-        number: station.machine.machineFunction.number,
-        spent: false,
-        depth: bracketDepth(station.cell, bracket, CRATE_CELL),
-      }));
-
-    let contents = { ...this._opening };
-
-    // A fold spends its source and rewrites its target's number; a `consist` step
-    // spends the machine and moves the collection. Both are exactly what
-    // `runDrive` does either side of its own drawing, and `nextOperation` returns
-    // null once everything is spent — so the loop ends on its own, one step per
-    // machine.
-    let step;
-    while ((step = nextOperation(chain))) {
-      if (step.kind === 'fold') {
-        step.target.number = foldedNumber(step.target, step.source);
-        step.source.spent = true;
-      } else {
-        contents = applyOperator(contents, step.machine.operator, step.machine.number);
-        step.machine.spent = true;
-      }
-    }
-
-    return this._resolving ? discharged(contents, this.unknownWorth) : contents;
+    return evaluateChain({
+      opening: this._opening,
+      chain: this.stations
+        .filter((station) => station.machine)
+        .map((station) => ({
+          operator: station.machine.machineFunction.operator,
+          number: station.machine.machineFunction.number,
+          cell: station.cell,
+        })),
+      bracket: this.bracket,
+      leadingCell: CRATE_CELL,
+      resolve: this._resolving,
+      worth: this.unknownWorth,
+    });
   }
 
   // ------------------------------------------------------------------ setup
@@ -2817,49 +2810,6 @@ function expressionOf({ crates, units }, label = 'x') {
 // it is the same question in both.
 function opensAtWall(member) {
   return member instanceof Crate || member?.kind === PartBox.KIND.CRATE;
-}
-
-// **What the wall does to a row, as arithmetic.** Every crate opens at the bore
-// into what the legend claims it is worth, so what carries on to the plate is a
-// number of units and no unknowns at all. The animated path draws that one box at
-// a time (`_discharge`, `Tally.admit`); this is the same step with nothing moving,
-// and it is the last thing `evaluate` does on a resolving board.
-//
-// It is deliberately `valueOf`'s arithmetic — `crates * worth + units` — because
-// grading uses `valueOf` and the press must not print a collection the verdict
-// would score differently. A fractional crate falls out for free: half a crate
-// against a legend of three is a unit and a half, which is what a part-crate
-// crossing the bore lays out.
-//
-// `snap` for the same reason `applyOperator` uses it: `×` and `÷` leave floats a
-// hair off whole, and a discharge is where they would surface as a tray holding
-// 6.999999999 units.
-function discharged({ crates = 0, units = 0 } = {}, worth = 0) {
-  return { crates: 0, units: snap(units + crates * worth) };
-}
-
-function applyOperator(contents, operator, number) {
-  const { crates, units } = snapContents(contents, operator, number);
-  return { crates: snap(crates), units: snap(units) };
-}
-
-function snapContents({ crates, units }, operator, number) {
-  switch (operator) {
-    case '+':
-      return { crates, units: units + number };
-    case '−':
-      return { crates, units: units - number };
-    case '×':
-      return { crates: crates * number, units: units * number };
-    // **A quotient is a rational, and the counts carry it.** `Consist` splits each into
-    // whole boxes plus at most one `PartBox`, so `{ crates: 3, units: 2 } ÷ 2` is
-    // `{ 1.5, 1 }` and stands on the deck as a crate, half a crate and a unit. It used to
-    // round up when it laid the row out, which graded right and drew wrong.
-    case '÷':
-      return { crates: crates / number, units: units / number };
-    default:
-      return { crates, units };
-  }
 }
 
 function pause(ms) {
