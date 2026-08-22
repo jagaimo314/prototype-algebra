@@ -33,8 +33,9 @@ import { theme } from '../../theme.js';
 // broken rail, the winding, the flare — is drawn exactly as it will be, which is the
 // whole point of showing it.
 //
-// **The alpha is on the container**, one assignment, rather than threaded through
-// every stroke.
+// **A ghost's alpha is on the container**, one assignment, rather than threaded
+// through every stroke — which it can be precisely because a ghost has no fills to
+// take down with it. A compact pylon fades the other way round; see below.
 //
 // ----------------------------------------------------------------- two sizes
 //
@@ -57,10 +58,17 @@ import { theme } from '../../theme.js';
 // shaft pass behind a conveyor, and there is no conveyor on a card — a gap there
 // would just be a broken line.
 //
-// **It is drawn in `theme.line`** — the sheet's own ink, the same black the belt
-// and the machines are drawn in. The card and the candidate marker are still the
-// notation red; whether they follow this to black is an open question and a
-// one-line change either way.
+// **And it is drawn in lighter ink than a placed one, with the parenthesis around it
+// left at full weight.** The card has one job — say that *this tower is a
+// parenthesis* — and it only does that if the mark reads first and the apparatus
+// reads as what the mark is about. At equal weight the card is two drawings sharing a
+// space. See `COMPACT.inkAlpha` against `BRACKET.alpha`, and `_inkAlpha` for why it is
+// the **ink** that fades and never the object.
+//
+// **Everything is drawn in `theme.line`** — the sheet's own ink, the same black the
+// belt and the machines are drawn in. Nothing in this family is the notation red any
+// more; the card, the tower and the candidate outline are all this one colour, told
+// apart by weight and by opacity.
 //
 // ------------------------------------------------------------------ the extent
 //
@@ -184,21 +192,43 @@ export class ParenthesisPylon extends Container {
   // the stand-off that gives the tower its height. Everything that says *what this
   // is* — sphere, winding, primary, footing — is untouched and full size, which is
   // what keeps the card a picture of the thing rather than a smaller different thing.
-  static COMPACT = { columnHeight: 5, neckHeight: 0 };
+  // `inkAlpha` is the tower's line work on a card, against the parenthesis's own 0.9 —
+  // see `_inkAlpha` for why it is the ink rather than the object, and `BRACKET` for
+  // what the pair of numbers is for.
+  static COMPACT = { columnHeight: 5, neckHeight: 0, inkAlpha: 0.6 };
 
-  // **The faint bracket drawn around a compact pylon, and only around one.** A
+  // **The parenthesis drawn around a compact pylon, and only around one.** A
   // stubby tower on a card is a *thing*; a `[` around it is what says the thing is a
   // **parenthesis**. In the run the pair says that for itself — two towers with a tie
   // between them, standing at either end of what they enclose — but a card has one
   // pylon on it and no span to read, so the bracket has to be drawn.
   //
-  // **A construction line, not a mark**: `theme.line` at `alpha`, thin, squared. It is
-  // the notation *behind* the apparatus rather than a second object on the card, which
-  // is why it is faint and why it never appears on a placed pylon.
+  // **It is a mark now, and it used to be a construction line.** It was drawn thin,
+  // squared and at a third opacity, on the argument that it was notation *behind* the
+  // apparatus rather than a second object on the card. That argument was right about
+  // what it *is* and wrong about what the card has to do: a parenthesis half lies in
+  // the same tray row as machine cards carrying a bold operator plate, and a faint
+  // hairline loses that competition outright — the one mark that says *this is a
+  // parenthesis and not a small machine* was the quietest thing on the paper. It is
+  // still behind the tower, and it still never appears on a placed pylon; it is drawn
+  // first, so occlusion says "behind" and the ink no longer has to.
   //
-  // `reach` is measured from the centreline and clears the widest part of the tower
-  // (the footing and the primary's last turn, both 26 across) with room to spare.
-  static BRACKET = { reach: 21, arm: 12, pad: 9, width: 1.6, alpha: 0.34 };
+  // **And it is a proper curve now, not a squared `[`.** A bracket and a parenthesis
+  // are different marks and the run is going to need both eventually; more immediately,
+  // a squared bracket around a squared-off tower reads as *more apparatus* — a frame
+  // bolted round the thing — where a curve reads as writing laid over it. So one
+  // quadratic bow per half: `(` on an opening pylon, `)` on a closing one.
+  //
+  // Three numbers describe it, all from the centreline:
+  //   `reach`  where the curve's belly sits, clearing the widest part of the tower
+  //            (the footing and the primary's last turn, both 26 across).
+  //   `tuck`   how far the two ends come back **in** from that belly, which is the
+  //            whole difference between a parenthesis and an arc. They tuck to inside
+  //            the tower's own width, which is fine and is what the mark wants: they
+  //            sit above the crown and below the footing, so there is nothing there
+  //            to collide with.
+  //   `pad`    how far clear of the tower's top and bottom the ends stand.
+  static BRACKET = { reach: 21, tuck: 12, pad: 9, width: 2.4, alpha: 0.9 };
 
   // ------------------------------------------------------------ the three lines
 
@@ -326,6 +356,34 @@ export class ParenthesisPylon extends Container {
     return graphics;
   }
 
+  // **The stroke options every part of the tower asks for**, the way every solid part
+  // asks `_fill` — one place decides what the ink is, so a state that changes it does
+  // not have to be threaded through nine call sites by hand.
+  //
+  // Callers pass width and caps and get colour and alpha; anything they set
+  // explicitly wins, which is how `_drawBracket` keeps its own opacity while
+  // everything else takes the tower's.
+  _ink(options) {
+    return { color: theme.line, alpha: this._inkAlpha, ...options };
+  }
+
+  // **A compact tower is drawn in lighter ink than a placed one, and the parenthesis
+  // around it is not.** The card has one job — say that *this tower is a
+  // parenthesis* — and it only does that if the mark reads first and the apparatus
+  // reads as what the mark is about. At equal weight the card is two drawings sharing
+  // a space; at 0.6 against the bracket's 0.9 it is one statement with a subject.
+  //
+  // **It is the ink and not the object.** Fading the container would take the paper
+  // fills with it, and those are what make the tower occlude itself — the crown's
+  // sphere covering the neck, the footing covering the column's base — so a faded
+  // *object* shows every joint it is supposed to hide. Pixi multiplies a container's
+  // alpha into each child rather than compositing the group once, so there is no
+  // version of that which works. Lightening the line work and leaving the paper opaque
+  // is the same thing a draughtsman would do, and it costs nothing.
+  get _inkAlpha() {
+    return this.compact ? ParenthesisPylon.COMPACT.inkAlpha : 1;
+  }
+
   // -1 for the left rail, +1 for the right. The outer rail is the one on the
   // bracket's own side.
   get _outerRail() {
@@ -438,7 +496,7 @@ export class ParenthesisPylon extends Container {
       rails.moveTo(inner, top).lineTo(inner, bottom);
     }
 
-    rails.stroke({ width: OUTLINE_WIDTH, color: theme.line, cap: 'butt' });
+    rails.stroke(this._ink({ width: OUTLINE_WIDTH, cap: 'butt' }));
 
     this.addChild(rails);
   }
@@ -455,12 +513,12 @@ export class ParenthesisPylon extends Container {
     const plate = this._fill(new Graphics().rect(-half, top, FOOT.width, FOOT.height));
     plate
       .rect(-half, top, FOOT.width, FOOT.height)
-      .stroke({ width: OUTLINE_WIDTH, color: theme.line, join: 'round' });
+      .stroke(this._ink({ width: OUTLINE_WIDTH, join: 'round' }));
 
     const bolts = new Graphics()
       .circle(-half + FOOT.boltInset, top + FOOT.height / 2, FOOT.bolt)
       .circle(half - FOOT.boltInset, top + FOOT.height / 2, FOOT.bolt)
-      .stroke({ width: DETAIL_WIDTH, color: theme.line });
+      .stroke(this._ink({ width: DETAIL_WIDTH }));
 
     this.addChild(plate, bolts);
   }
@@ -479,7 +537,7 @@ export class ParenthesisPylon extends Container {
       const half = PRIMARY.width / 2 + PRIMARY.spread * i;
       turns.moveTo(-half, y).lineTo(half, y);
     }
-    turns.stroke({ width: DETAIL_WIDTH, color: theme.line, cap: 'round' });
+    turns.stroke(this._ink({ width: DETAIL_WIDTH, cap: 'round' }));
 
     this.addChild(turns);
   }
@@ -499,7 +557,7 @@ export class ParenthesisPylon extends Container {
     for (let y = top + COIL.turnStep; y < bottom; y += COIL.turnStep) {
       windings.moveTo(-half, y).quadraticCurveTo(0, y + COIL.bow, half, y);
     }
-    windings.stroke({ width: HAIRLINE_WIDTH, color: theme.line });
+    windings.stroke(this._ink({ width: HAIRLINE_WIDTH }));
     this.addChild(windings);
 
     // The former's own edges last, so the windings stop cleanly on them.
@@ -508,7 +566,7 @@ export class ParenthesisPylon extends Container {
       .lineTo(-half, bottom)
       .moveTo(half, top)
       .lineTo(half, bottom)
-      .stroke({ width: OUTLINE_WIDTH, color: theme.line });
+      .stroke(this._ink({ width: OUTLINE_WIDTH }));
     this.addChild(walls);
   }
 
@@ -529,36 +587,42 @@ export class ParenthesisPylon extends Container {
       .lineTo(-half, bottom)
       .moveTo(half, top)
       .lineTo(half, bottom)
-      .stroke({ width: DETAIL_WIDTH, color: theme.line });
+      .stroke(this._ink({ width: DETAIL_WIDTH }));
 
     this.addChild(neck);
   }
 
-  // **A squared bracket around the tower — compact only.** The stem stands on the
-  // bracket's own side and both arms turn inward, so an opening pylon wears a `[` and
-  // a closing one a `]`: the same `side` that decides which rail runs unbroken.
+  // **A curved parenthesis around the tower — compact only.** The belly bows out on
+  // the pylon's own side and both ends tuck back in, so an opening pylon wears a `(`
+  // and a closing one a `)`: the same `side` that decides which rail runs unbroken.
   //
-  // One stroke — arm in, down the stem, arm out — because that is one bracket, and
-  // three separate lines would read as three marks.
+  // **One quadratic, not two arcs meeting**, because that is one mark — and a curve
+  // built from segments would need its joins reasoning about at every size the tower
+  // is drawn at.
+  //
+  // **The control point is derived rather than eyeballed.** A quadratic sits at
+  // `(P0 + 2C + P2) / 4` at its midpoint, so for the belly to land exactly on `reach`
+  // with both ends at `end`, the control has to be pushed *past* it to `2·reach −
+  // end`. That is what keeps `reach` meaning what its comment says it means: move the
+  // ends and the belly stays where the tower needs it.
   _drawBracket(metrics) {
     const { BRACKET } = ParenthesisPylon;
 
-    const stem = BRACKET.reach * this._outerRail;
-    const armEnd = stem - BRACKET.arm * this._outerRail;
+    const belly = BRACKET.reach * this._outerRail;
+    const end = belly - BRACKET.tuck * this._outerRail;
+    const control = belly * 2 - end;
+
     const top = metrics.top - BRACKET.pad;
     const bottom = metrics.footBottom + BRACKET.pad;
 
     const bracket = new Graphics()
-      .moveTo(armEnd, top)
-      .lineTo(stem, top)
-      .lineTo(stem, bottom)
-      .lineTo(armEnd, bottom)
+      .moveTo(end, top)
+      .quadraticCurveTo(control, (top + bottom) / 2, end, bottom)
       .stroke({
         width: BRACKET.width,
         color: theme.line,
         alpha: BRACKET.alpha,
-        cap: 'square',
-        join: 'miter',
+        cap: 'round',
       });
 
     this.addChild(bracket);
@@ -573,7 +637,7 @@ export class ParenthesisPylon extends Container {
     const cy = top + CROWN.radius;
 
     const ball = this._fill(new Graphics().circle(0, cy, CROWN.radius));
-    ball.circle(0, cy, CROWN.radius).stroke({ width: OUTLINE_WIDTH, color: theme.line });
+    ball.circle(0, cy, CROWN.radius).stroke(this._ink({ width: OUTLINE_WIDTH }));
 
     this.addChild(ball);
   }

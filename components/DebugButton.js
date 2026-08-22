@@ -34,16 +34,46 @@ export class DebugButton extends Container {
   // with, since the two controls share this class and should share the state.
   static DISABLED_ALPHA = 0.35;
 
-  // **The caret, `label`'s wordless alternative.** A single `^` stroke, stretched
-  // to span most of the button rather than sitting small in the middle of it —
-  // the button is still a shape that reads as tooling by where it stands and
-  // what it's drawn on, so the mark on it can be as plain as the lever's arm or
-  // a station's dashes. `INSET_RATIO` is how far each foot stands in from its
-  // own edge and `RISE_RATIO` is how far the peak stands above them, both read
-  // off the button's own box so the mark holds its proportions at any size.
+  // **The glyphs, `label`'s wordless alternative.** A button is still a shape
+  // that reads as tooling by where it stands and what it is drawn on, so the mark
+  // on it can be as plain as the lever's arm or a station's dashes — which is
+  // what let the way out of the schematic drop its own last word.
+  //
+  // Both are read off the **button's own box**, so a mark holds its proportions
+  // at any size, and both are one stroke plus at most one filled head — the idiom
+  // `DeliveryHint` and `RequestBubble`'s arrow already use.
+  //
+  // It was a single `caret` boolean while there was one of them. A second flag
+  // beside it would have made the two mutually exclusive by convention rather
+  // than by construction, so they are now one named choice.
+  static GLYPH = { CARET: 'caret', CYCLE: 'cycle' };
+
+  // A single `^` stroke, stretched to span most of the button rather than sitting
+  // small in the middle of it. `insetRatio` is how far each foot stands in from
+  // its own edge and `riseRatio` is how far the peak stands above them.
   static CARET = { insetRatio: 0.22, riseRatio: 0.22, width: 2.2 };
 
-  constructor({ label, caret = false, width = DebugButton.WIDTH, height = DebugButton.HEIGHT } = {}) {
+  // **The cycle: an arc most of the way round, with a head where it comes back.**
+  // What it has to say is *put this back the way it was*, and a circle that does
+  // not quite close is the whole of it — the gap is what makes it a return rather
+  // than a ring, and the head is what says which way round.
+  //
+  // Clockwise from the right-hand side, because that is the direction this mark
+  // is read in everywhere it appears. The head's tip lands at the top of the
+  // circle pointing right, which is the shape that reads at 40px.
+  //
+  // `head` is measured off the box like everything else here; the arc is shortened
+  // by the head's own arc-length so the stroke runs *into* the triangle instead of
+  // stopping near it.
+  static CYCLE = {
+    radiusRatio: 0.3,
+    from: -Math.PI * 0.15,
+    sweep: Math.PI * 1.55,
+    head: { lengthRatio: 0.2, halfWidthRatio: 0.125 },
+    width: 2.2,
+  };
+
+  constructor({ label, glyph = null, width = DebugButton.WIDTH, height = DebugButton.HEIGHT } = {}) {
     super();
 
     this.buttonWidth = width;
@@ -61,7 +91,7 @@ export class DebugButton extends Container {
     this._hover.alpha = 0;
     this.addChild(this._hover);
 
-    this.addChild(caret ? this._buildCaret(width, height) : this._buildLabel(label, width, height));
+    this.addChild(this._buildFace(glyph, label, width, height));
 
     this._enabled = true;
     this.eventMode = 'static';
@@ -86,6 +116,17 @@ export class DebugButton extends Container {
     this.eventMode = value ? 'static' : 'none';
     this.cursor = value ? 'pointer' : 'default';
     this.alpha = value ? 1 : DebugButton.DISABLED_ALPHA;
+  }
+
+  // One place decides what is on the face, so a button can never end up with both
+  // a word and a mark on it — which is a thing a pair of booleans allowed.
+  _buildFace(glyph, label, width, height) {
+    const { GLYPH } = DebugButton;
+
+    if (glyph === GLYPH.CARET) return this._buildCaret(width, height);
+    if (glyph === GLYPH.CYCLE) return this._buildCycle(width, height);
+
+    return this._buildLabel(label, width, height);
   }
 
   _buildLabel(label, width, height) {
@@ -121,5 +162,51 @@ export class DebugButton extends Container {
       .lineTo(width / 2, peakY)
       .lineTo(width - inset, footY)
       .stroke({ width: strokeWidth, color: theme.line, cap: 'round', join: 'round' });
+  }
+
+  // An arc most of the way round with a head where it comes back on itself. The
+  // radius is off the **shorter** side, so the mark stays a circle on a button
+  // that is not square rather than being cropped by one.
+  _buildCycle(width, height) {
+    const { radiusRatio, from, sweep, head, width: strokeWidth } = DebugButton.CYCLE;
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const box = Math.min(width, height);
+    const radius = box * radiusRatio;
+
+    const headLength = box * head.lengthRatio;
+    const headHalfWidth = box * head.halfWidthRatio;
+
+    // Where the head's tip sits, and where the stroke has to stop for the head to
+    // start: the triangle's own length expressed as an angle on this circle.
+    const tip = from + sweep;
+    const base = tip - headLength / radius;
+
+    const glyph = new Graphics()
+      .moveTo(cx + Math.cos(from) * radius, cy + Math.sin(from) * radius)
+      .arc(cx, cy, radius, from, base)
+      .stroke({ width: strokeWidth, color: theme.line, cap: 'round' });
+
+    // **The tangent is the position vector turned a quarter turn**, which is the
+    // direction a point travelling clockwise is going — so the head points the way
+    // the stroke was heading rather than at a direction typed in beside it.
+    const dx = -Math.sin(tip);
+    const dy = Math.cos(tip);
+
+    const tipX = cx + Math.cos(tip) * radius;
+    const tipY = cy + Math.sin(tip) * radius;
+    const baseX = cx + Math.cos(base) * radius;
+    const baseY = cy + Math.sin(base) * radius;
+
+    glyph
+      .poly([
+        tipX, tipY,
+        baseX - dy * headHalfWidth, baseY + dx * headHalfWidth,
+        baseX + dy * headHalfWidth, baseY - dx * headHalfWidth,
+      ])
+      .fill(theme.line);
+
+    return glyph;
   }
 }

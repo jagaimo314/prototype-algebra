@@ -194,6 +194,30 @@ export const RETURN = {
   height: RETURN_HEIGHT,
 };
 
+// Put the board back the way the request handed it over. **Same row as RETURN and
+// the same height**, because they are the same kind of thing — tooling standing on
+// the table, off the paper, in the strip `SHEET.y` opened above it — and two
+// controls of one kind on two different lines would be saying they are not.
+//
+// **Square, because it carries a mark rather than a word.** RETURN is 120 wide
+// because `RETURN` used to be printed on it; a glyph needs no more room than the
+// button is tall, and a 120-wide plate with a small circle in the middle would
+// read as a word that failed to load.
+//
+// **Right-aligned to the sheet's right edge, not to the board's.** Everything on
+// this board is placed against the paper, and the paper ends at 1180 — so the
+// button lines up with the thing it is about, and the 100px of table left beyond
+// it is the same margin the drawing keeps. It spans 1140–1180 across and 5–45
+// down, five clear of the sheet's own top edge.
+const RESET_SIZE = RETURN_HEIGHT;
+
+export const RESET = {
+  x: SHEET.x + SHEET.width - RESET_SIZE,
+  y: Math.round((SHEET.y - RESET_SIZE) / 2),
+  width: RESET_SIZE,
+  height: RESET_SIZE,
+};
+
 // The request note, bottom-right of the board — table, not paper, the same
 // register RETURN stands in. Below the sheet's drawing area (which ends at
 // `SHEET.y + SHEET.height` = 578) and clear of the machine tray, which is

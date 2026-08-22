@@ -32,11 +32,20 @@ import { REQUEST_SETS } from './requests.js';
 // `theme.backdrop` — so the image is the only thing still holding the old colours.
 // Correcting it in code was tried and pulled; see `createSplash`.
 //
-// **START doesn't navigate — it opens a popup**, a small paper-stock panel over
-// a darkened scrim, holding one button per `requests.js` request set. `main.js`
-// reads the same `REQUEST_SETS` array `booth.js` resolves a `?set=` against, so a
-// set added there is a button in the popup for free. Tapping one navigates to
-// `booth.html?set=<key>`; tapping the scrim outside the panel backs out instead.
+// **START normally opens a popup rather than navigating** — a small paper-stock
+// panel over a darkened scrim, holding one button per `requests.js` request set.
+// `main.js` reads the same `REQUEST_SETS` array `booth.js` resolves a `?set=`
+// against, so a set added there is a button in the popup for free. Tapping one
+// navigates to `booth.html?set=<key>`; tapping the scrim outside the panel backs
+// out instead.
+//
+// **TEMPORARY: it is skipping the popup and going straight to one set.** See
+// `DIRECT_SET` below — that constant is the whole of it, and setting it to `null`
+// is the entire way back. The popup is deliberately still *built* and merely not
+// mounted, so it cannot rot while it is out of the way: the code path that lays
+// out the grid still runs on every load, and a change to `REQUEST_SETS` that
+// broke it would break this page rather than lying in wait for the day the popup
+// comes back.
 
 // Not a plain absolute path: `Assets.load` reads this string at runtime, which
 // Vite's `base` rewriting never touches (it only rewrites paths it can see
@@ -44,6 +53,15 @@ import { REQUEST_SETS } from './requests.js';
 // the one thing Vite does set to match `base` at build time, and it always
 // ends in a slash, so this concatenates correctly under any base.
 const SPLASH_TEXTURE = `${import.meta.env.BASE_URL}assets/SplashScreen.png`;
+
+// **TEMPORARY.** The set START goes straight to, skipping the popup. Set this to
+// `null` to put the choice back — that is the only edit the restore needs.
+//
+// It is **looked up in `REQUEST_SETS` rather than written as a bare string**, so a
+// key that no longer exists cannot quietly become a bad URL: the lookup comes back
+// undefined, and the page falls back to the popup, which is the one behaviour that
+// is always correct.
+const DIRECT_SET = REQUEST_SETS.find((set) => set.key === 'demo');
 
 const START = {
   width: 200,
@@ -173,9 +191,19 @@ function createStartButton() {
 
   button.on('pointerover', () => tween(button.scale, { x: START.hoverScale, y: START.hoverScale }, START.hoverMs));
   button.on('pointerout', () => tween(button.scale, { x: 1, y: 1 }, START.hoverMs));
-  button.on('pointertap', () => openPopup());
+
+  // One branch, and it is the whole of the temporary change: with a `DIRECT_SET`
+  // this is a link and without one it is a menu.
+  button.on('pointertap', () => (DIRECT_SET ? openSet(DIRECT_SET) : openPopup()));
 
   return button;
+}
+
+// The one place this page navigates. Both the START button and a popup button end
+// here, so the URL is written once and `?set=` cannot come out differently
+// depending on which control the player used.
+function openSet(set) {
+  window.location.href = `booth.html?set=${set.key}`;
 }
 
 // ------------------------------------------------------------------- popup
@@ -215,9 +243,7 @@ function createMenuButton(set) {
 
   button.on('pointerover', () => tween(button.scale, { x: MENU.hoverScale, y: MENU.hoverScale }, MENU.hoverMs));
   button.on('pointerout', () => tween(button.scale, { x: 1, y: 1 }, MENU.hoverMs));
-  button.on('pointertap', () => {
-    window.location.href = `booth.html?set=${set.key}`;
-  });
+  button.on('pointertap', () => openSet(set));
 
   return button;
 }
@@ -324,7 +350,11 @@ const start = createStartButton();
 start.position.set(BOARD.width / 2, START.y);
 app.stage.addChild(start);
 
-app.stage.addChild(popupLayer);
+// **TEMPORARY: not mounted while `DIRECT_SET` is set.** Built either way, on
+// purpose — see the note at the top of this file. Nothing reaches `openPopup`
+// while START is a link, so an unmounted layer is unreachable rather than merely
+// invisible.
+if (!DIRECT_SET) app.stage.addChild(popupLayer);
 
 // ------------------------------------------------------------ stage scaling
 
