@@ -142,6 +142,19 @@ const PRESS = {
   // second. There are two of them and they share one colour — what tells them apart
   // is *which lights first*, not a hue nobody was given a key to.
   pressLamp: 0xeaf3ee,
+
+  // **A ring asking to be touched**, and the only white on this machine that is
+  // not a lamp. It is its own key rather than a reuse of `pressLamp` for the
+  // reason the lamps are not `correct`: a lamp says what the machine is *doing*
+  // and a ring says *do this*, and one key doing both would pin either to the
+  // other's needs the moment one of them is retuned.
+  //
+  // **It lives in `PRESS` because the thing it is drawn on does.** The rings used
+  // to take `sheet`, which is paper — right by accident on `SCHEMATIC`, where
+  // paper is nearly white, and wrong on `BLUEPRINT`, where it is navy and a ring
+  // in it would vanish into the gray chassis. The press is the same object in both
+  // palettes, so what is drawn on it has to be too.
+  pressRing: 0xf4f8f8,
 };
 
 export const SCHEMATIC = {

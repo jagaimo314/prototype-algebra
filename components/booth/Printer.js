@@ -226,9 +226,47 @@ export class Printer extends Container {
   // and the pulse was the one making the promise. It is drawn off `GRIP_HEIGHT`
   // rather than off a second number, so the ring is the target: move the grip and
   // the ring follows it, and the two can never come apart again.
-  static PULSE = { spread: 12, scale: 1.09, ms: 640, gapMs: 340, alpha: 0.8 };
+  static PULSE = { scale: 1.09, ms: 640, gapMs: 340, alpha: 0.8 };
   static PULSE_WIDTH = 2.6;
-  static PULSE_CORNER = 6;
+
+  // **Two things on this press can be asked for, and the ring is the same drawing
+  // round either.** The lid, for a player who has never opened a machine before;
+  // and the plunger, which is the one gesture in the room that is a *press* — the
+  // ring and the two arrows all teach drags, and until this existed the only thing
+  // asking for the button was a lamp beside it and a line of dialogue over it.
+  //
+  // **A part per ring rather than a second method**, for the reason `DebugButton`
+  // takes one `glyph` rather than a flag per mark: two `pulseLid`/`pulsePlunger`
+  // pairs would be mutually exclusive by convention, and this way the loop, the
+  // timing and the stop are written once.
+  //
+  // The boxes are the **targets**, not decorations near them. The lid's is
+  // `GRIP_HEIGHT` — the same rectangle that opens the case, so the ring cannot
+  // drift off what it promises — and the plunger's is the well, which is the
+  // visible edge of the control (the cap stands inside it, and a ring drawn round
+  // the cap alone would sit *inside* a hole and read as a lamp bezel).
+  //
+  // `spread` differs because the room around them does: the lid has the whole desk
+  // to swell into, while the well has eight pixels of panel each side, five below,
+  // and the lamps' bezels five above. **Two**, and the number is measured rather
+  // than chosen: the stroke is 2.6 wide and centred on the path, so at two the
+  // resting ring runs 87.7–142.3 against bezels ending at 86 and a panel ending at
+  // 142 — the tightest it goes without touching either. At four it touched both.
+  // The *swell* crosses all of it, and should: it is a mark radiating off the
+  // control, not a second outline drawn on the machine.
+  static PART = { LID: 'lid', PLUNGER: 'plunger' };
+
+  static RING = {
+    [Printer.PART.LID]: {
+      x: 0,
+      y: 0,
+      width: Printer.WIDTH,
+      height: Printer.GRIP_HEIGHT,
+      spread: 12,
+      corner: 6,
+    },
+    [Printer.PART.PLUNGER]: { ...Printer.PLUNGER.well, spread: 2, corner: 12 },
+  };
 
   // ------------------------------------------------------------ the states
   //
@@ -247,7 +285,10 @@ export class Printer extends Container {
 
     this._state = Printer.STATE.EMPTY;
     this._angle = 0;
-    this._pulsing = false;
+
+    // Which parts are ringing. A set rather than a flag, because there are two of
+    // them and `stopPulse` has to be able to end one without ending the other.
+    this._pulsing = new Set();
 
     this._body = new Graphics();
     this.addChild(this._body);
@@ -269,7 +310,12 @@ export class Printer extends Container {
     this._controls = this._buildControls();
     this.addChild(this._controls);
 
-    this._ring = this._buildRing();
+    // **Built after the controls and the lid**, so a ring is over whatever it is
+    // ringing. Both exist from the first frame at zero alpha; a pulse is a tween
+    // on something already there rather than a thing that gets made.
+    this._rings = Object.fromEntries(
+      Object.entries(Printer.RING).map(([part, box]) => [part, this._buildRing(box)]),
+    );
 
     // The whole case is the target, not a button on it. A machine you open is
     // opened by touching the machine.
@@ -729,17 +775,18 @@ export class Printer extends Container {
   //
   // `GRIP_HEIGHT` and not `HEIGHT`: the ring says *touch this*, and what answers a
   // touch is the deck.
-  _buildRing() {
-    const { WIDTH: w, GRIP_HEIGHT: h, PULSE, PULSE_WIDTH, PULSE_CORNER } = Printer;
-
-    const reachX = w / 2 + PULSE.spread;
-    const reachY = h / 2 + PULSE.spread;
+  // **Drawn about its own centre and then moved there**, because the swell is a
+  // `scale` on the whole object: a ring drawn in place would grow out of its
+  // top-left corner and walk off the thing it is ringing.
+  _buildRing({ x, y, width, height, spread, corner }) {
+    const reachX = width / 2 + spread;
+    const reachY = height / 2 + spread;
 
     const ring = new Graphics()
-      .roundRect(-reachX, -reachY, reachX * 2, reachY * 2, PULSE_CORNER)
-      .stroke({ width: PULSE_WIDTH, color: theme.sheet });
+      .roundRect(-reachX, -reachY, reachX * 2, reachY * 2, corner)
+      .stroke({ width: Printer.PULSE_WIDTH, color: theme.pressRing });
 
-    ring.position.set(w / 2, h / 2);
+    ring.position.set(x + width / 2, y + height / 2);
     ring.alpha = 0;
     ring.eventMode = 'none';
     this.addChild(ring);
@@ -943,6 +990,11 @@ export class Printer extends Container {
   async print() {
     if (this._state !== Printer.STATE.ARMED) return;
 
+    // **The ring asked for exactly this**, so it stops here rather than at the
+    // verdict: a mark still pulsing over a button that has been pressed is asking
+    // for something that already happened.
+    this.stopPulse(Printer.PART.PLUNGER);
+
     const { PRINT, PLUNGER } = Printer;
 
     // **The cap goes down, not the whole control.** The well and the body are
@@ -973,38 +1025,53 @@ export class Printer extends Container {
 
   // ---------------------------------------------------------------- the ring
 
+  // Whether **anything** is ringing. Nothing asks which, and a caller that has to
+  // name a part to find out is a caller that already knows.
   get pulsing() {
-    return this._pulsing;
+    return this._pulsing.size > 0;
   }
 
   // Rings until something stops it. **Deliberately open-ended** — a pulse is
   // asking for an action, so it runs until the action happens rather than for a
   // count of beats nobody chose.
-  async pulse() {
-    if (this._pulsing) return;
-    this._pulsing = true;
+  //
+  // **The two parts ring independently**, and nothing stops both running at once —
+  // the loop reads its own part's flag and no other. Nothing in the room does it
+  // today (the lid's ring is stopped by the case opening, long before the plunger
+  // can be armed), and the ordering that keeps that true is the state machine's
+  // rather than this method's.
+  async pulse(part = Printer.PART.LID) {
+    const ring = this._rings[part];
+    if (!ring || this._pulsing.has(part)) return;
+
+    this._pulsing.add(part);
 
     const { scale, ms, gapMs, alpha } = Printer.PULSE;
 
-    while (this._pulsing && !this.destroyed) {
-      this._ring.scale.set(1);
-      this._ring.alpha = alpha;
+    while (this._pulsing.has(part) && !this.destroyed) {
+      ring.scale.set(1);
+      ring.alpha = alpha;
 
       await Promise.all([
-        tween(this._ring.scale, { x: scale, y: scale }, ms),
-        tween(this._ring, { alpha: 0 }, ms),
+        tween(ring.scale, { x: scale, y: scale }, ms),
+        tween(ring, { alpha: 0 }, ms),
       ]);
 
-      if (!this._pulsing || this.destroyed) break;
+      if (!this._pulsing.has(part) || this.destroyed) break;
       await wait(gapMs);
     }
 
-    if (!this.destroyed) this._ring.alpha = 0;
+    if (!this.destroyed) ring.alpha = 0;
   }
 
-  stopPulse() {
-    this._pulsing = false;
-    if (!this.destroyed) this._ring.alpha = 0;
+  // **No argument stops everything**, which is what every caller outside this file
+  // wants: they are ending the teaching, not silencing one ring.
+  stopPulse(part = null) {
+    for (const key of part ? [part] : Object.keys(this._rings)) {
+      this._pulsing.delete(key);
+
+      if (!this.destroyed) this._rings[key].alpha = 0;
+    }
   }
 }
 

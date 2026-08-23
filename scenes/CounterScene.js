@@ -219,11 +219,15 @@ export class CounterScene extends Container {
   // nothing, so this is one call at each moment rather than a branch: the room
   // does not know whether anybody is talking.
 
+  // **A cue resolves to `{ line, dwellMs }`**, not to a bare string — `scriptFor`
+  // normalises both shapes a script may be written in, so there is one shape here
+  // and no branch. `dwellMs` is null unless the script overrode the bubble's own
+  // reading rate for that line, and `say` reads null as "use the rate".
   _say(cue) {
-    const line = this._script?.[cue];
-    if (!line) return Promise.resolve();
+    const spoken = this._script?.[cue];
+    if (!spoken) return Promise.resolve();
 
-    return this.dialog.say(line);
+    return this.dialog.say(spoken.line, spoken.dwellMs);
   }
 
   // The tray currently on the desk, whichever direction it is going. `booth.js`
@@ -432,7 +436,7 @@ export class CounterScene extends Container {
 
     // **Now the case is worth asking about**, and not before: a ring around an
     // empty machine would be asking for a thing that does nothing.
-    if (this._tutorial) this.printer.pulse();
+    if (this._tutorial) this.printer.pulse(Printer.PART.LID);
 
     this._say('loaded');
   }
@@ -457,7 +461,19 @@ export class CounterScene extends Container {
   async closeCase() {
     await this.printer.closeCase();
 
-    if (this.printer.armed) this._say('returned');
+    if (!this.printer.armed) return;
+
+    this._say('returned');
+
+    // **The ring under the line that asks for it.** The plunger is the one gesture
+    // in this room that is a *press* — the ring on the parcel and both arrows teach
+    // drags — and until now the only things asking for it were a lamp beside it and
+    // a sentence over it, which is the room explaining in words what it teaches
+    // everywhere else with a shape. Fired here rather than from `armPress`, for the
+    // same reason `returned` is: the plunger does not light until the lid is down,
+    // and a ring around a dark control would be asking for something that cannot be
+    // done yet.
+    if (this._tutorial) this.printer.pulse(Printer.PART.PLUNGER);
   }
 
   // **There are plans in the machine worth running.** Called on the way back from

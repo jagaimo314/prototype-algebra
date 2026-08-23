@@ -101,7 +101,20 @@ export class DialogBubble extends Container {
   // Only the callers that *gate* something on a line await it (the greeting, which
   // the handover waits behind). A line spoken over an action the player is already
   // free to take is not awaited at all, and simply stands until it is replaced.
-  static READ = { baseMs: 900, perCharMs: 36 };
+  //
+  // **A line may override it** — see `say`'s `dwellMs`, which a script sets per
+  // line. The rate is what a line costs when nobody has said otherwise.
+  //
+  // **It is deliberately faster than anybody reads, and that is not a mistake.**
+  // The dwell does not take the line down — nothing does until another line
+  // replaces it — so what it actually decides is *when the goods move*, not how
+  // long the player has to read. The rule it is protecting is only that a
+  // greeting and a handover are two moments rather than one; a beat is enough to
+  // say that, and the sentence stays up to be read over the top of the parcel
+  // sliding across. It was 900 + 36/char, which made the room wait between three
+  // and five seconds before anything happened and turned the one gated line in
+  // the game into the slowest thing in it.
+  static READ = { baseMs: 150, perCharMs: 12 };
 
   static SHOW_MS = 200;
   static HIDE_MS = 180;
@@ -177,10 +190,22 @@ export class DialogBubble extends Container {
   // Puts one line up. Resolves once it has been read — after its own dwell, or as
   // soon as the bubble is tapped, whichever comes first.
   //
+  // **`dwellMs` overrides the rate for this one line.** `READ` is tuned for a
+  // line the player is already up to speed on, and a script can say that one of
+  // its lines is not that — the first sentence of the first job is read by
+  // somebody who has never seen this room, and rushing the goods across while
+  // they are still working out what they are looking at is the thing the gate
+  // exists to prevent. It is a **ceiling like the rate is**, not a floor: a tap
+  // still beats it, so a long dwell costs a fast reader nothing.
+  //
+  // It is honoured wherever it is set, but it only *shows* on a line something
+  // waits behind — which today is `arrive` alone. On any other cue the room
+  // carries on regardless and the number is inert.
+  //
   // **A new line resolves the one before it** rather than leaving its promise
   // dangling: speech is one channel, and a caller waiting on a line that has
   // already been replaced is waiting on nothing.
-  say(text) {
+  say(text, dwellMs = null) {
     this._finishRead();
     this._epoch += 1;
 
@@ -196,7 +221,7 @@ export class DialogBubble extends Container {
       tween(this.scale, { x: 1, y: 1 }, DialogBubble.SHOW_MS);
     }
 
-    return this._read(text);
+    return this._read(text, dwellMs);
   }
 
   async hide() {
@@ -214,11 +239,12 @@ export class DialogBubble extends Container {
     this._text = '';
   }
 
-  _read(text) {
+  _read(text, dwellMs = null) {
     const { baseMs, perCharMs } = DialogBubble.READ;
+    const ms = dwellMs ?? baseMs + text.length * perCharMs;
 
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this._finishRead(), baseMs + text.length * perCharMs);
+      const timer = setTimeout(() => this._finishRead(), ms);
       this._pending = { timer, resolve };
     });
   }

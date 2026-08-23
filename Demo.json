@@ -63,6 +63,7 @@
     "stations": 2,
     "resolve": true,
     "machinations": false,
+    "script": "regular",
     "in": { "crates": 1, "units": 0 },
     "out": { "crates": 0, "units": 7 },
     "tray": [
@@ -79,6 +80,7 @@
     "resolve": true,
     "plot": true,
     "machinations": false,
+    "script": "closingTime",
     "in": { "crates": 1, "units": 0 },
     "out": { "crates": 0, "units": 10 },
     "tray": [
